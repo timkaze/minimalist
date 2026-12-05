@@ -1,0 +1,50 @@
+/* v0.9（試作）で足した見た目．土台は ../overlay/ui.css（両方読み込む） */
+
+/* 表：中央に「裏」の効果の短い名前．裏（脇に置いたタイル）：紫がかった面に効果の短い名前 */
+.tile .bk { font-size: .3em; font-weight: 800; line-height: 1; padding: .16em .42em; border-radius: .6em; color: #fff; background: #6b5bd6; white-space: nowrap; letter-spacing: -.03em; max-width: 92%; overflow: hidden; text-overflow: ellipsis; }
+.tile.k-back { background: linear-gradient(145deg, #efeafd, #cfc4f4); box-shadow: inset 0 0 0 1px #fff8, inset 0 -0.12em 0 #9d8fe0, 0 2px 6px #0007; }
+.tile.k-back .bkfx { font-size: .52em; font-weight: 800; color: #43349f; text-align: center; line-height: 1.15; letter-spacing: -.04em; padding: 0 .15em; }
+.tile.k-back::after { content: '裏'; position: absolute; left: .25em; top: .22em; font-size: .36em; font-weight: 800; color: #fff; background: #6b5bd6; border-radius: 50%; width: 1.5em; height: 1.5em; display: flex; align-items: center; justify-content: center; }
+.tile.fresh { outline: 2px dashed var(--gold); outline-offset: 1px; }
+.cell.special { box-shadow: inset 0 0 0 1px #fff3; }
+
+/* 盤の下：脇のタイルと手札 */
+.tray { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 10px; }
+.trayrow { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 6px 10px 8px; min-height: 84px; }
+.trayrow .tl { display: block; font-size: 12px; font-weight: 700; color: #c8cede; margin-bottom: 4px; }
+.trayrow .tl small { margin-left: 8px; font-size: 10px; }
+.trayrow .chips { gap: 6px; }
+.trayrow.pickable { border-color: var(--gold); box-shadow: 0 0 0 2px #ffd16633; }
+.trayrow.pickable .tile { cursor: pointer; --s: 54px; }
+.trayrow.pickable .tile:hover { transform: translateY(-2px); }
+
+/* 表か裏かを選ぶ */
+.facebox { display: flex; flex-direction: column; gap: 8px; }
+.facebox .pend { display: flex; align-items: center; gap: 10px; font-size: 14px; }
+.facebox .pend .tile { --s: 70px; }
+.faceopts { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; align-items: stretch; }
+.faceopts .fo { display: flex; flex-direction: column; gap: 4px; }
+.faceopts .fo:only-child { grid-column: 1 / -1; }
+.faceopts .fl { font-size: 11px; font-weight: 700; color: var(--gold); letter-spacing: .06em; }
+.faceopts .dpad { margin: 0; padding: 8px; grid-template-columns: repeat(3, minmax(0, 1fr)); flex: 1; align-content: center; }
+button.backbtn { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; padding: 10px 8px; border-radius: 12px; background: linear-gradient(180deg, #4b3f9c, #372d7a); border-color: #9d8fe0; color: #f1edff; animation: armed .7s steps(1, end); }
+button.backbtn:hover:not(:disabled) { background: linear-gradient(180deg, #5a4db5, #43378f); }
+button.backbtn b { font-size: 18px; } button.backbtn small { font-size: 11px; color: inherit; opacity: .9; line-height: 1.35; }
+
+@media (max-width: 600px) {
+  .cell .tile .bk { display: none; }
+  .tray { gap: 5px; margin-top: 6px; }
+  .trayrow { padding: 3px 6px 5px; min-height: 0; border-radius: 9px; }
+  .trayrow .tl { font-size: 11px; margin-bottom: 2px; } .trayrow .tl small { display: none; }
+  .trayrow .tile.chip, .trayrow.pickable .tile { --s: 40px; }
+  .trayrow .chips { gap: 4px; min-height: 40px; }
+  /* 表か裏か：画面の下の操作バーに収める */
+  .panel.act .facebox { gap: 4px; }
+  .panel.act .facebox .pend { font-size: 12px; gap: 6px; } .panel.act .facebox .pend .tile { --s: 38px; }
+  .panel.act .faceopts { gap: 6px; }
+  .panel.act .faceopts .fl { font-size: 10px; }
+  .panel.act .faceopts .dpad { padding: 0; }
+  .panel.act button.backbtn { padding: 5px 4px; border-radius: 9px; } .panel.act button.backbtn b { font-size: 14px; }
+  .panel.act button.backbtn small { font-size: 10px; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+  .game.acting { padding-bottom: 190px; }
+}
