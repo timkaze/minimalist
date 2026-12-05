@@ -11,20 +11,19 @@ export const ARROW: Record<Dir, string> = { U: '↑', D: '↓', L: '←', R: '�
 export type Kind =
   | 'WANT' | 'DOUBT' | 'JUNK' | 'HES'                                   // 初期の袋（裏なし）
   | 'DOWN' | 'BREATH' | 'STRETCH' | 'FREE'                              // 裏なし（向きだけ）
-  | 'RESOLVE' | 'TREAT' | 'DANSHARI' | 'CALM' | 'DRAG' | 'COMPARE' | 'MEMO' | 'LETGO' | 'DETOUR' // 両面
+  | 'RESOLVE' | 'TREAT' | 'DANSHARI' | 'CALM' | 'COMPARE' | 'MEMO' | 'LETGO' | 'DETOUR' // 両面
   | 'KEEP' | 'QUICK' | 'DIG' | 'HOME' | 'BAG';                          // お気に入り（永続．袋に入らない）
 
 /**
  * 裏（脇に置く）の効果
  *   hes：次のためらい1枚で止まらない（使ったらこのタイルを捨て山へ）
  *   buy / rem：止まったマスの額 / 量 +n
- *   calm：この手番の排除で，理性の条件を無視
- *   drag：この手番に排除する1枚の重さを0にする
+ *   draw1：袋から1枚引いて手札に持つ
  *   compare：袋から2枚めくり，1枚を使い，もう1枚は捨て山へ
  *   letgo：捨て山から1枚を排除（重さは数えない．条件は今いる列で見る）
  *   detour：袋から2枚引いて手札に持つ
  */
-export type BackType = 'hes' | 'buy' | 'rem' | 'calm' | 'drag' | 'compare' | 'letgo' | 'detour';
+export type BackType = 'hes' | 'buy' | 'rem' | 'draw1' | 'compare' | 'letgo' | 'detour';
 export interface Back { type: BackType; n?: number; short: string; text: string }
 
 export interface TileDef {
@@ -63,8 +62,8 @@ export const TILES: Record<Kind, TileDef> = {
   BREATH:  t('BREATH', '深呼吸', ['L', 'D'], 2),
   STRETCH: t('STRETCH', '背伸び', ['R', 'U'], 2),
   DANSHARI: t('DANSHARI', '断捨離', ['D'], 3, { back: back('rem', '量+1', '止まったマスの量 +1', 1) }),
-  CALM:    t('CALM', '冷静', ['L'], 3, { back: back('calm', '条件なし', 'この手番の排除で，理性の条件を無視する') }),
-  DRAG:    t('DRAG', '道連れ袋', ['D'], 3, { back: back('drag', '1枚重さ0', 'この手番に排除する1枚の重さを0にする') }),
+  // 2026-12-05：冷静の裏は「理性の条件を無視」だったが，あまり使わないので「1枚を手札に」へ．道連れ袋（1枚の重さを0に）は断捨離の上位互換なので外した
+  CALM:    t('CALM', '冷静', ['L'], 3, { back: back('draw1', '1枚を手札に', '袋から1枚引いて手札に持つ．手札は手番中いつでも置ける') }),
   FREE:    t('FREE', '気まま', ['U', 'D', 'L', 'R'], 3),
   COMPARE: t('COMPARE', '見比べる', ['R'], 3, { back: back('compare', '2枚から1枚', '袋から2枚めくり，1枚を引いたタイルとして使い，もう1枚は捨て山へ送る') }),
   MEMO:    t('MEMO', '思い出の品', ['U'], 3, { weight: 2, dropNeed: 2, back: back('rem', '量+2', '止まったマスの量 +2', 2) }),
@@ -75,14 +74,14 @@ export const TILES: Record<Kind, TileDef> = {
   QUICK:   t('QUICK', 'すぐ使う', [], 3, { perm: true, weight: 0, note: '取得したふつうのタイルを，袋ではなく手札に入れる（次の自分の手番の終わりまで持てる）' }),
   DIG:     t('DIG', '掘り出し物', [], 5, { perm: true, weight: 0, buyNeed: 1, note: '手番の初めに，捨て山から1枚を選んで手札に入れる' }),
   HOME:    t('HOME', '定位置', [], 4, { perm: true, weight: 0, calmNeed: 1, note: '脇に置いたタイルは，手番の終わりに捨て山ではなく袋へ戻る' }),
-  BAG:     t('BAG', '大容量ゴミ袋', [], 4, { perm: true, weight: 0, buyNeed: 2, note: '量のマスで止まったら，捨て山からも量と同じ枚数まで排除できる（重さは数えない．条件はかかる）' }),
+  BAG:     t('BAG', '大容量ゴミ袋', [], 4, { perm: true, weight: 0, buyNeed: 2, note: '量のマスで止まったら，盤に置いたタイルだけでなく，捨て山のタイルも排除できる（重さと条件はふつうどおり）' }),
 };
 
 export const isPerm = (k: Kind) => !!TILES[k].perm;
 /** 初期の袋（1人7枚） */
 export const STARTING_BAG: [Kind, number][] = [['WANT', 2], ['DOUBT', 1], ['JUNK', 1], ['HES', 3]];
-/** 市場のふつうのタイル（13種．在庫は人数ぶん） */
-export const MARKET_TILES: Kind[] = ['DOWN', 'RESOLVE', 'TREAT', 'BREATH', 'STRETCH', 'DANSHARI', 'CALM', 'DRAG', 'FREE', 'COMPARE', 'MEMO', 'LETGO', 'DETOUR'];
+/** 市場のふつうのタイル（12種．在庫は人数ぶん） */
+export const MARKET_TILES: Kind[] = ['DOWN', 'RESOLVE', 'TREAT', 'BREATH', 'STRETCH', 'DANSHARI', 'CALM', 'FREE', 'COMPARE', 'MEMO', 'LETGO', 'DETOUR'];
 /** お気に入り（5種．各1枚．山から2枚だけ並べる） */
 export const FAVS: Kind[] = ['KEEP', 'QUICK', 'DIG', 'HOME', 'BAG'];
 /** 並び順（袋・捨て山の一覧） */

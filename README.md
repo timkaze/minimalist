@@ -2,7 +2,11 @@
 
 > **overlay-v09 ブランチ**：トップページは「オーバーレイ版 v0.9」の試作（買うタイルは両面．表＝盤に置いて矢印へ1マス，裏＝脇に置いて効果を使う．決心チップ・目標・福袋・運試しは無い．取得したタイルは袋に入る）．
 > コードは `src/v09/`（tiles.ts・engine.ts・bot.ts・ui.ts），部屋は Durable Object `V09Room`（`worker/v09Room.ts`，`/api/v09/:code/ws`），テスト `test/v09.test.ts`．v0.8 のコード（`src/overlay/`）はそのまま残してある．
-> 手元で遊ぶ：`npm run dev`（ボットと）／`npm run dev:worker`（部屋も）．ボット同士の通し：`npx tsx training/v09-sim.ts 40`（`TWEAK='{"HES":{"weight":1}}' PLAYERS=2,4` で数字を変えて比べる）．
+> 手元で遊ぶ：`npm run dev`（ボットと）／`npm run dev:worker`（部屋も）．
+> **ボット**：先読み（`src/v09/search.ts`．袋の中身の種類ごとに「引いたらどうなるか」を3枚先まで読む．部屋のボットは2枚先まで）＋評価関数（`src/v09/value.ts`．持ち物から「あと何手番で片付け終わるか」を見積もる式）．式の中の数値は `src/v09/params.json`．
+> - 数値の調整：`npx tsx training/v09-evolve.ts 名前 50 42 60`（自己対戦で，片付け終わるまでの手番が短くなるように調整する．結果は `training/v09-runs/名前/params.json`．`INIT=…/params.json SIGMA=0.2` で続きから）
+> - 統計：`npx tsx training/v09-metrics.ts 名前 2000`（長さ・席ごとの勝率・タイルごとの採用と裏で使った割合・買わないと決めた側の勝率．結果は `training/v09-runs/名前/metrics.md`）
+> - 対戦の土台は `training/v09-arena.ts`（1試合を記録つきで回す．並列数は環境変数 `JOBS`）
 > ルールは Obsidian の `ミニマリスト_オーバーレイ版_ルール原本_v0.9_下書き.md`．公開先は https://minimalist-online-v09.garireonetk.workers.dev （push で自動デプロイ）．
 >
 > **overlay ブランチ**：トップページは「オーバーレイ版」の試作（袋から引いたタイルを今いるマスに置き，矢印の向きへ出る．置いたタイルがマスの効果を上書きする）．

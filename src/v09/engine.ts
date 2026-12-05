@@ -30,7 +30,7 @@ const buyCol = (x: number) => (x > 0 ? x : x < 0 ? -[1, 1, 2][-x - 1] : 0);
 const removeCol = (x: number) => (x < 0 ? [0, 1, 1][-x - 1] : x > 0 ? -[0, 1, 1][x - 1] : 0);
 /** 特別な額のマス（まわりの並びと違う値．v0.8 の盤から福袋・運試しを除いたもの） */
 const SPECIAL: { x: number; y: number; amount: number }[] = [
-  { x: 0, y: -2, amount: 2 }, { x: -2, y: -1, amount: 2 }, { x: -1, y: -3, amount: 2 }, { x: 1, y: -4, amount: 3 }, { x: -1, y: 1, amount: 3 },
+  { x: 0, y: -2, amount: 2 }, { x: -2, y: -1, amount: 2 }, { x: -1, y: -3, amount: 2 }, { x: 1, y: -4, amount: 3 }, { x: -1, y: 1, amount: 2 },
 ];
 export const isSpecial = (pos: Pos) => SPECIAL.some(c => c.x === pos.x && c.y === pos.y);
 
@@ -103,6 +103,8 @@ export interface State {
   log: string[];
   rng: number;
   nextId: number;
+  /** 練習・学習用：だれかが終えても，全員が終えるまで続ける（終えた人の手番は飛ばす） */
+  playOut?: boolean;
 }
 
 export type Action =
@@ -151,8 +153,6 @@ export const mustDraw = (p: Player) => !p.drew && canDraw(p);
 /** 脇のタイルの効果の合計 */
 export const asideSum = (p: Player, type: 'buy' | 'rem') => p.aside.reduce((n, c) => n + (TILES[c.kind].back?.type === type ? TILES[c.kind].back!.n ?? 0 : 0), 0);
 export const asideCount = (p: Player, type: string) => p.aside.filter(c => TILES[c.kind].back?.type === type).length;
-/** この手番，排除の条件を無視できるか（冷静が脇にある） */
-export const condFree = (p: Player) => asideCount(p, 'calm') > 0;
 
 /** そのマスで止まったときの効果：この手番のタイルが載っていれば効果なし．額・量には脇のタイルが足す */
 export function fxAt(p: Player, pos: Pos): Fx {
@@ -165,16 +165,33 @@ export function fxAt(p: Player, pos: Pos): Fx {
 export const hereFx = (p: Player): Fx => fxAt(p, p.pos);
 
 export const canBuyAt = (k: Kind, x: number) => (TILES[k].buyNeed ?? 0) <= Math.max(0, x) && (TILES[k].calmNeed ?? 0) <= Math.max(0, -x);
-/** その列で排除の条件を満たすか（free：冷静が脇にある） */
-export const canDropAt = (k: Kind, x: number, free = false) => free || (TILES[k].dropNeed ?? 0) <= Math.max(0, -x);
-/** 排除の重さの合計（道連れ袋が脇に drags 枚あれば，重いものから drags 枚の重さを0にする） */
-export function removeLoad(tiles: Tile[], drags = 0): number {
-  return tiles.map(c => TILES[c.kind].weight).sort((a, b) => b - a).slice(drags).reduce((n, w) => n + w, 0);
+/** その列で排除の条件を満たすか */
+export const canDropAt = (k: Kind, x: number) => (TILES[k].dropNeed ?? 0) <= Math.max(0, -x);
+/** 一番下の行の量のマスでは，捨て山から1枚を重さを数えずに排除できる */
+export const freeDiscards = (p: Player, fx: Fx) => (fx.kind === 'remove' && p.pos.y === Y_MIN ? 1 : 0);
+/** 捨て山から排除できる枚数：大容量ゴミ袋があれば何枚でも（重さは数える），なければ一番下の行の1枚だけ */
+export const discardLimit = (p: Player, fx: Fx) => (fx.kind !== 'remove' ? 0 : p.perms.includes('BAG') ? Infinity : freeDiscards(p, fx));
+/** 排除の重さの合計：盤のタイル＋捨て山のタイル（捨て山のうち重いものから free 枚は数えない） */
+export function removeLoad(board: Tile[], discard: Tile[] = [], free = 0): number {
+  const w = (ts: Tile[]) => ts.map(c => TILES[c.kind].weight).sort((a, b) => b - a);
+  return w(board).reduce((n, x) => n + x, 0) + w(discard).slice(free).reduce((n, x) => n + x, 0);
 }
-/** 捨て山から排除できる枚数（一番下の行で1枚．大容量ゴミ袋なら量の枚数を足す） */
-export const discardLimit = (p: Player, fx: Fx) => (fx.kind !== 'remove' ? 0 : (p.pos.y === Y_MIN ? 1 : 0) + (p.perms.includes('BAG') ? fx.amount : 0));
 
 // ---- 進行 ----
+
+/**
+ * ボットの先読み用：袋（空なら捨て山を戻した袋）から，指定した種類のタイルを「引いた」ことにして進める．
+ * 部屋（applyAction）からは呼ばれない．乱数は使わない
+ */
+export function drawKind(s: State, seat: number, kind: Kind): void {
+  const p = s.players[seat];
+  if (s.turn !== 'move') throw new RuleError('今は引けません');
+  if (!p.bag.length) { p.bag = p.discard; p.discard = []; }
+  const i = p.bag.findIndex(c => c.kind === kind);
+  if (i < 0) throw new RuleError('袋にない種類です');
+  p.drew = true;
+  beginPending(s, p, p.bag.splice(i, 1)[0]);
+}
 
 /** 袋から1枚（無作為に）．袋が空なら捨て山を戻す */
 function takeFromBag(s: State, p: Player): Tile | null {
@@ -223,8 +240,8 @@ function placeBack(s: State, p: Player): void {
     const got = [takeFromBag(s, p), takeFromBag(s, p)].filter(Boolean) as Tile[];
     if (got.length === 2) { p.reveal = got; s.turn = 'compare'; }
     else if (got.length === 1) beginPending(s, p, got[0]);
-  } else if (b.type === 'detour') {
-    for (let i = 0; i < 2; i++) { const c = takeFromBag(s, p); if (c) p.hand.push(c); }
+  } else if (b.type === 'detour' || b.type === 'draw1') {
+    for (let i = b.type === 'detour' ? 2 : 1; i > 0; i--) { const c = takeFromBag(s, p); if (c) p.hand.push(c); }
   } else if (b.type === 'letgo') {
     if (p.discard.length) s.turn = 'letgo';
   }
@@ -282,7 +299,7 @@ export function applyAction(s: State, seat: number, a: Action): void {
         const i = p.discard.findIndex(c => c.id === a.id);
         if (i < 0) throw new RuleError('捨て山にないタイルです');
         const c = p.discard[i];
-        if (!canDropAt(c.kind, p.pos.x, condFree(p))) throw new RuleError(`${TILES[c.kind].name}は理性${TILES[c.kind].dropNeed}以上の列でないと排除できません`);
+        if (!canDropAt(c.kind, p.pos.x)) throw new RuleError(`${TILES[c.kind].name}は理性${TILES[c.kind].dropNeed}以上の列でないと排除できません`);
         p.discard.splice(i, 1);
         p.removed++;
         p.gone.push(c);
@@ -342,11 +359,10 @@ function resolve(s: State, p: Player, a: { buy: Kind[]; remove: number[]; keep?:
   if (fromBoard.length + fromDiscard.length !== ids.length) throw new RuleError('排除できるのは，この手番に盤へ置いたタイルだけです（脇のタイルと手札は排除できません）');
   if (ids.length) {
     if (fx.kind !== 'remove') throw new RuleError('量のマスでしか排除できません');
-    const free = condFree(p);
-    const hard = [...fromBoard, ...fromDiscard].find(c => !canDropAt(c.kind, p.pos.x, free));
+    const hard = [...fromBoard, ...fromDiscard].find(c => !canDropAt(c.kind, p.pos.x));
     if (hard) throw new RuleError(`${TILES[hard.kind].name}は理性${TILES[hard.kind].dropNeed}以上の列でないと排除できません`);
-    if (removeLoad(fromBoard, asideCount(p, 'drag')) > fx.amount) throw new RuleError(`重さの合計が量${fx.amount}を超えています`);
     if (fromDiscard.length > discardLimit(p, fx)) throw new RuleError('捨て山から排除できる枚数を超えています');
+    if (removeLoad(fromBoard, fromDiscard, freeDiscards(p, fx)) > fx.amount) throw new RuleError(`重さの合計が量${fx.amount}を超えています`);
   }
   // 持ち越す手札
   const keep = [...new Set(a.keep ?? [])];
@@ -404,26 +420,30 @@ function endTurn(s: State, p: Player, keep: number[]): void {
     p.finished = true;
     s.log.push(`★ ${p.name}が片付けを終えた！`);
   }
-  if (s.current + 1 >= s.players.length) {
-    const done = s.players.map((q, i) => ({ q, i })).filter(x => x.q.finished);
-    if (done.length) {
-      const best = Math.max(...done.map(x => x.q.removed));
-      let win = done.filter(x => x.q.removed === best);
-      const fc = Math.max(...win.map(x => favCost(x.q)));
-      win = win.filter(x => favCost(x.q) === fc);
-      s.winners = win.map(x => x.i);
-      s.phase = 'over';
-      s.log.push(`ゲーム終了：${s.winners.map(i => s.players[i].name).join('・')}の${s.winners.length > 1 ? '共同勝利' : '勝利'}`);
-      return;
-    }
-    if (s.round >= MAX_ROUNDS) {
-      s.phase = 'over';
-      s.log.push('ゲーム終了：規定ラウンドに達したため引き分け');
-      return;
-    }
-    s.round++;
-    s.current = 0;
-  } else s.current++;
+  // 次の人へ（ラウンドの最後なら終了の判定．練習用の playOut では，終えた人を飛ばして全員が終えるまで続ける）
+  for (;;) {
+    if (s.current + 1 >= s.players.length) {
+      const done = s.players.map((q, i) => ({ q, i })).filter(x => x.q.finished);
+      if (done.length && (!s.playOut || done.length === s.players.length || s.round >= MAX_ROUNDS)) {
+        const best = Math.max(...done.map(x => x.q.removed));
+        let win = done.filter(x => x.q.removed === best);
+        const fc = Math.max(...win.map(x => favCost(x.q)));
+        win = win.filter(x => favCost(x.q) === fc);
+        s.winners = win.map(x => x.i);
+        s.phase = 'over';
+        s.log.push(`ゲーム終了：${s.winners.map(i => s.players[i].name).join('・')}の${s.winners.length > 1 ? '共同勝利' : '勝利'}`);
+        return;
+      }
+      if (s.round >= MAX_ROUNDS) {
+        s.phase = 'over';
+        s.log.push('ゲーム終了：規定ラウンドに達したため引き分け');
+        return;
+      }
+      s.round++;
+      s.current = 0;
+    } else s.current++;
+    if (!(s.playOut && s.players[s.current].finished)) break;
+  }
   const q = s.players[s.current];
   s.turn = q.perms.includes('DIG') && q.discard.length ? 'dig' : 'move';
 }

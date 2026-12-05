@@ -7,7 +7,7 @@ import { ARROW, Dir, FAVS, KIND_ORDER, Kind, MARKET_TILES, STARTING_BAG, TILES, 
 import { MAX_SEATS, RoomInfo, ServerMsg } from './protocol';
 import {
   Action, FLUSH_COST, Fx, KEEP_MAX, Player, Pos, State, Tile, X_MAX, X_MIN, Y_MAX, Y_MIN, applyAction, asideCount, asideSum, canBuyAt, canDraw, canDropAt,
-  condFree, discardLimit, favCost, fxAt, hereFx, inBoard, isSpecial, mustDraw, newGame, ownedTiles, printedFx, removeLoad, samePos, step,
+  discardLimit, favCost, freeDiscards, fxAt, hereFx, inBoard, isSpecial, mustDraw, newGame, ownedTiles, printedFx, removeLoad, samePos, step,
 } from './engine';
 import { BOT_LABELS, DEFAULT_BOT, chooseAction } from './bot';
 import { randomSeed } from '../engine/rng';
@@ -143,7 +143,7 @@ function rulesHTML() {
     <li><b>自分が置いたタイルの上で止まったら効果なし</b>（引き返したり，盤の端で動けなかったりすると起きます）</li>
     <li><b>ためらい</b>を置いたら，出た先で必ず止まります．<b>決心</b>を裏で脇に置いてあれば，1枚だけ止まらずに通り抜けられます</li>
     <li>排除の条件「理n」：理性n以上の列で止まらないと排除できません（ためらい・ガラクタは理1）</li>
-    <li>一番下の行の量のマスでは，捨て山からも1枚排除できます（重さは数えない．条件はかかる）</li>
+    <li>一番下の行の量のマスでは，捨て山からも1枚排除できます（重さは数えない．条件はかかる）．★大容量ゴミ袋があれば，量のマスならどこでも，捨て山のタイルを盤のタイルと同じように排除できます（重さは数える）</li>
     <li><b>手札</b>：「寄り道」などで持ったタイルは，手番中いつでも出せます．残った手札は手番の終わりに捨て山へ</li>
     <li>手番の終わりに，盤・脇・手札のタイルは捨て山へ．袋が空になったら捨て山を袋に戻します</li>
     <li>★お気に入りは山から2枚だけ並びます．取得したら自分の前に置き，効果がずっと続きます（袋に入らない）．額のマスで額${FLUSH_COST}を払うと，並びを流して次の2枚を並べられます</li>
@@ -309,7 +309,7 @@ function hereHTML(p: Player): string {
   const onOwn = p.placed.some(c => samePos(c.pos, p.pos));
   const add = fx.kind === 'buy' ? asideSum(p, 'buy') : fx.kind === 'remove' ? asideSum(p, 'rem') : 0;
   const src = onOwn ? '自分のタイルの上' : p.pos.x === 0 && p.pos.y === 0 ? 'START' : `盤の印刷${add ? `＋脇 ${add}` : ''}`;
-  const extra = [asideCount(p, 'calm') ? '条件なし' : '', asideCount(p, 'drag') ? `重さ0×${asideCount(p, 'drag')}` : '', asideCount(p, 'hes') ? '決心あり' : ''].filter(Boolean).join('・');
+  const extra = asideCount(p, 'hes') ? '決心あり' : '';
   return `<div class="herebox ${fx.kind}"><span class="hl">${st.turn === 'resolve' ? '止まったマス' : 'いま止めると'}</span>
     <span class="hv">${fxWord(fx)}</span><span class="hs">${colLabel(p.pos.x)}・${rowLabel(p.pos.y)}／${src}${extra ? `／${extra}` : ''}</span></div>`;
 }
@@ -506,9 +506,8 @@ function controlsHTML(): string {
       return `<p><b>見比べる</b>：使う1枚を選んでください（もう1枚は捨て山へ）</p>
         <div class="chips pickable">${p.reveal.map(c => tileHTML(c.kind, { attr: `data-pick="${c.id}"` })).join('')}</div>`;
     case 'letgo': {
-      const free = condFree(p);
-      return `<p><b>手放す</b>：捨て山から排除する1枚を選んでください（重さは数えない．条件は今いる列＝${colLabel(p.pos.x)}で見る${free ? '．冷静で条件なし' : ''}）</p>
-        <div class="chips pickable">${p.discard.map(c => (canDropAt(c.kind, p.pos.x, free) ? tileHTML(c.kind, { attr: `data-letgo="${c.id}"` }) : tileHTML(c.kind, { cls: 'no' }))).join('')}</div>
+      return `<p><b>手放す</b>：捨て山から排除する1枚を選んでください（重さは数えない．条件は今いる列＝${colLabel(p.pos.x)}で見る）</p>
+        <div class="chips pickable">${p.discard.map(c => (canDropAt(c.kind, p.pos.x) ? tileHTML(c.kind, { attr: `data-letgo="${c.id}"` }) : tileHTML(c.kind, { cls: 'no' }))).join('')}</div>
         <button id="letgoSkip" class="big">排除しない</button>`;
     }
     case 'resolve': {
@@ -525,16 +524,16 @@ function controlsHTML(): string {
           <button id="resolve" class="primary big" ${total > here.amount || keepBad ? 'disabled' : ''}>${sel.buy.length ? '取得して手番を終える' : '何も取らずに手番を終える'}</button>`;
       }
       if (here.kind === 'remove') {
-        const free = condFree(p), drags = asideCount(p, 'drag');
         const boardSel = p.placed.filter(c => sel.remove.has(c.id));
         const discSel = p.discard.filter(c => sel.remove.has(c.id));
-        const load = removeLoad(boardSel, drags);
-        const dn = discardLimit(p, here);
-        const pick = (c: Tile) => (canDropAt(c.kind, p.pos.x, free) ? tileHTML(c.kind, { attr: `data-rm="${c.id}"`, cls: sel.remove.has(c.id) ? 'on' : '' }) : tileHTML(c.kind, { cls: 'no' }));
-        return `<p><b class="cr">量 ${here.amount}</b>：この手番に盤へ置いたタイルから排除するものを選んでください　<span class="meter ${load > here.amount ? 'over' : ''}">重さ ${load} / ${here.amount}${drags ? `（道連れ袋：重い${drags}枚は0）` : ''}</span></p>
+        const free = freeDiscards(p, here), dn = discardLimit(p, here);
+        const load = removeLoad(boardSel, discSel, free);
+        const pick = (c: Tile) => (canDropAt(c.kind, p.pos.x) ? tileHTML(c.kind, { attr: `data-rm="${c.id}"`, cls: sel.remove.has(c.id) ? 'on' : '' }) : tileHTML(c.kind, { cls: 'no' }));
+        const discText = dn === Infinity ? `★大容量ゴミ袋：捨て山のタイルも排除できます（重さは数える${free ? '．一番下の行なので，重い1枚は数えない' : ''}）` : `捨て山からも${dn}枚まで（重さは数えない）　<span class="meter ${discSel.length > dn ? 'over' : ''}">${discSel.length} / ${dn}</span>`;
+        return `<p><b class="cr">量 ${here.amount}</b>：この手番に盤へ置いたタイルから排除するものを選んでください　<span class="meter ${load > here.amount ? 'over' : ''}">重さ ${load} / ${here.amount}</span></p>
           <div class="chips pickable">${p.placed.map(pick).join('') || '<span class="muted">盤に置いたタイルがありません</span>'}</div>
           ${p.aside.length ? `<p class="muted">脇のタイル（${p.aside.map(c => TILES[c.kind].name).join('・')}）は，この手番には排除できません</p>` : ''}
-          ${dn ? `<p>捨て山からも${dn}枚まで（重さは数えない）　<span class="meter ${discSel.length > dn ? 'over' : ''}">${discSel.length} / ${dn}</span></p><div class="chips pickable">${p.discard.map(pick).join('') || '<span class="muted">捨て山は空です</span>'}</div>` : ''}${keep}
+          ${dn ? `<p>${discText}</p><div class="chips pickable">${p.discard.map(pick).join('') || '<span class="muted">捨て山は空です</span>'}</div>` : ''}${keep}
           <button id="resolve" class="primary big" ${load > here.amount || discSel.length > dn || keepBad ? 'disabled' : ''}>${sel.remove.size ? `${sel.remove.size}枚排除して手番を終える` : '何も捨てずに手番を終える'}</button>`;
       }
       return `<p>効果のないマスで止まりました${p.placed.some(c => samePos(c.pos, p.pos)) ? '（自分のタイルの上）' : ''}</p>${keep}<button id="resolve" class="primary big" ${keepBad ? 'disabled' : ''}>手番を終える</button>`;

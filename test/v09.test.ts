@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { Action, Player, State, Tile, applyAction, fxAt, hereFx, newGame, ownedTiles, printedFx } from '../src/v09/engine';
 import { Kind } from '../src/v09/tiles';
 import { chooseAction } from '../src/v09/bot';
+import { counts, zonesAfter } from '../src/v09/value';
 
 const game = (n = 2) => newGame(Array.from({ length: n }, (_, i) => ({ name: `P${i + 1}` })), 12345);
 let id = 1000;
@@ -27,6 +28,8 @@ describe('v0.9 準備と盤', () => {
     expect(s.favShown.length).toBe(2);
     expect(s.favQueue.length).toBe(3);
     expect(s.market.DOWN).toBe(3);
+    expect(Object.keys(s.market)).not.toContain('DRAG');
+    expect(Object.keys(s.market).length).toBe(12);
   });
   it('福袋と運試しのマスは無い', () => {
     expect(printedFx({ x: 2, y: 0 })).toEqual({ kind: 'buy', amount: 2 });
@@ -34,6 +37,7 @@ describe('v0.9 準備と盤', () => {
     expect(printedFx({ x: 1, y: -1 })).toEqual({ kind: 'remove', amount: 1 });
     expect(printedFx({ x: -2, y: -2 })).toEqual({ kind: 'remove', amount: 2 });
     expect(printedFx({ x: 0, y: -2 })).toEqual({ kind: 'buy', amount: 2 });
+    expect(printedFx({ x: -1, y: 1 })).toEqual({ kind: 'buy', amount: 2 });
   });
 });
 
@@ -112,30 +116,27 @@ describe('v0.9 取得と排除', () => {
     expect(p.removed).toBe(1);
     expect(p.discard.map(c => c.kind).sort()).toEqual(['DANSHARI', 'DOWN']);
   });
-  it('理性の条件：中央の列ではためらいを排除できない．冷静の裏があればできる', () => {
+  it('理性の条件：中央の列ではためらいを排除できない．理性1の列ならできる', () => {
     const s = game();
     const p = me(s);
-    p.pos = { x: 0, y: -3 };
+    p.pos = { x: 0, y: -3 }; // 量2，中央の列
     const h = tiles('HES')[0];
     p.placed.push({ ...h, pos: { x: 1, y: -3 } });
     p.drew = true;
     s.turn = 'resolve';
     expect(() => act(s, { type: 'resolve', buy: [], remove: [h.id] })).toThrow();
-    p.aside.push(...tiles('CALM'));
+    p.pos = { x: -1, y: -4 }; // 量2，理性1
     act(s, { type: 'resolve', buy: [], remove: [h.id] });
     expect(p.removed).toBe(1);
   });
-  it('道連れ袋の裏：1枚の重さを0にする', () => {
+  it('冷静の裏：袋から1枚引いて手札に持つ', () => {
     const s = game();
     const p = me(s);
-    p.pos = { x: -1, y: -1 }; // 量1，理性1
-    const h = tiles('HES', 'DOWN');
-    p.placed.push({ ...h[0], pos: { x: 0, y: -1 } }, { ...h[1], pos: { x: 0, y: 0 } });
-    p.aside.push(...tiles('DRAG'));
-    p.drew = true;
-    s.turn = 'resolve';
-    act(s, { type: 'resolve', buy: [], remove: h.map(c => c.id) }); // ためらいの重さ2を0に，片付けたい1
-    expect(p.removed).toBe(2);
+    draw(s, 'CALM');
+    p.bag = tiles('HES');
+    act(s, { type: 'face', side: 'back' });
+    expect(p.hand.map(c => c.kind)).toEqual(['HES']);
+    expect(s.turn).toBe('move');
   });
 });
 
@@ -231,17 +232,31 @@ describe('v0.9 お気に入り', () => {
     expect(p.bag.some(c => c.kind === 'DANSHARI')).toBe(true);
     expect(p.discard.length).toBe(0);
   });
-  it('大容量ゴミ袋：量の枚数まで捨て山からも排除', () => {
+  it('大容量ゴミ袋：捨て山のタイルも，盤のタイルと同じように排除できる（重さは数える）', () => {
+    const s = game();
+    const p = me(s);
+    const d = tiles('DOWN', 'WANT', 'DOUBT');
+    p.discard.push(...d);
+    const placed = draw(s, 'DOWN'); // (0,-1) 量1
+    act(s, { type: 'stop' });
+    expect(() => act(s, { type: 'resolve', buy: [], remove: [d[2].id] })).toThrow(); // お気に入りが無ければ捨て山からは排除できない
+    p.perms.push('BAG');
+    expect(() => act(s, { type: 'resolve', buy: [], remove: [d[1].id] })).toThrow(); // 欲しいは重さ2 > 量1
+    expect(() => act(s, { type: 'resolve', buy: [], remove: [placed.id, d[2].id] })).toThrow(); // 重さ 1+1 > 量1
+    act(s, { type: 'resolve', buy: [], remove: [d[2].id] });
+    expect(p.removed).toBe(1);
+  });
+  it('一番下の行：捨て山の1枚は重さを数えない（大容量ゴミ袋があっても）', () => {
     const s = game();
     const p = me(s);
     p.perms.push('BAG');
-    const d = tiles('DOWN', 'WANT', 'DOUBT');
+    p.pos = { x: 0, y: -4 }; // 量2，一番下
+    const d = tiles('WANT', 'DOWN', 'DOUBT');
     p.discard.push(...d);
-    draw(s, 'DOWN'); // (0,-1) 量1
-    act(s, { type: 'stop' });
-    expect(() => act(s, { type: 'resolve', buy: [], remove: [d[0].id, d[1].id] })).toThrow();
-    act(s, { type: 'resolve', buy: [], remove: [d[1].id] }); // 重さは数えない
-    expect(p.removed).toBe(1);
+    p.drew = true;
+    s.turn = 'resolve';
+    act(s, { type: 'resolve', buy: [], remove: d.map(c => c.id) }); // 欲しい（重さ2）は数えず，残り 1+1 = 量2
+    expect(p.removed).toBe(3);
   });
   it('並びを流す：額1で2枚を山の底へ', () => {
     const s = game();
@@ -274,9 +289,49 @@ describe('v0.9 終わり方', () => {
     for (const seed of [1, 2]) {
       const s = newGame([{ name: 'A', isBot: true }, { name: 'B', isBot: true }], seed);
       let guard = 0;
-      while (s.phase === 'play' && guard++ < 20000) applyAction(s, s.current, chooseAction(s, 3));
+      while (s.phase === 'play' && guard++ < 20000) applyAction(s, s.current, chooseAction(s));
       expect(s.phase).toBe('over');
       for (const p of s.players) expect(ownedTiles(p).length + p.removed).toBe(7 + p.bought - p.perms.length);
     }
   });
 });
+
+describe('v0.9 ボットの先読み', () => {
+  it('手番の終わりの持ち物の見積もり（zonesAfter）が，実際に手番を終えた結果と一致する', () => {
+    let checked = 0;
+    for (const seed of [11, 12, 13]) {
+      const s = newGame([{ name: 'A', isBot: true }, { name: 'B', isBot: true }, { name: 'C', isBot: true }], seed);
+      // お気に入りの効果も通るように，はじめから持たせる
+      s.players[0].perms.push('HOME', 'QUICK');
+      s.players[1].perms.push('KEEP', 'BAG');
+      let guard = 0;
+      while (s.phase === 'play' && s.round <= 25 && guard++ < 20000) {
+        const seat = s.current, p = s.players[seat];
+        const a = chooseAction(s, 0);
+        const want = a.type === 'resolve' ? zonesAfter(p, a.buy, new Set(a.remove), new Set(a.keep ?? [])) : null;
+        applyAction(s, seat, a);
+        if (want) {
+          expect(counts(p.bag)).toEqual(want.bag);
+          expect(counts(p.discard)).toEqual(want.disc);
+          expect(counts(p.hand)).toEqual(want.hand);
+          expect([...p.perms].sort()).toEqual([...want.perms].sort());
+          checked++;
+        }
+      }
+    }
+    expect(checked).toBeGreaterThan(100);
+  });
+  it('練習用の playOut：だれかが終えても，全員が終えるまで続く', () => {
+    const s = newGame([{ name: 'A', isBot: true }, { name: 'B', isBot: true }], 21);
+    s.playOut = true;
+    let guard = 0, sawFinishedWhilePlaying = false;
+    while (s.phase === 'play' && guard++ < 40000) {
+      if (s.players.some(p => p.finished)) sawFinishedWhilePlaying = true;
+      expect(s.players[s.current].finished).toBe(false);
+      applyAction(s, s.current, chooseAction(s));
+    }
+    expect(s.phase).toBe('over');
+    if (s.players.every(p => p.finished)) expect(sawFinishedWhilePlaying).toBe(true);
+  });
+});
+

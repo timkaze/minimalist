@@ -148,7 +148,7 @@ export class V09Room extends DurableObject<Env> {
       while (data.game && data.game.phase === 'play' && data.game.players[data.game.current].isBot && guard++ < 4000) {
         await sleep(BOT_DELAY_MS);
         const g = data.game;
-        applyAction(g, g.current, chooseAction(g, 6)); // サーバーでは試し打ちを少なめにして計算時間を抑える
+        applyAction(g, g.current, chooseAction(g, 1)); // サーバーでは読みを1枚浅くして計算時間を抑える
         await this.save();
         this.broadcast();
       }
