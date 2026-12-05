@@ -3,17 +3,18 @@
 #   test ブランチ：試験用（minimalist-online-test.<サブドメイン>.workers.dev．部屋のデータは本番と別）
 #   slide ブランチ：スライド版の試作（minimalist-online-slide.<サブドメイン>.workers.dev）
 #   overlay ブランチ：オーバーレイ版の試作（minimalist-online-overlay.<サブドメイン>.workers.dev）
-# 手動実行（Run workflow）も main・test・slide・overlay のときだけデプロイする（ほかのブランチを本番に出さないため）
+#   overlay-v09 ブランチ：オーバーレイ版 v0.9 の試作（minimalist-online-v09.<サブドメイン>.workers.dev）
+# 手動実行（Run workflow）も main・test・slide・overlay・overlay-v09 のときだけデプロイする（ほかのブランチを本番に出さないため）
 name: deploy
 
 on:
   push:
-    branches: [main, test, slide, overlay]
+    branches: [main, test, slide, overlay, overlay-v09]
   workflow_dispatch:
 
 jobs:
   deploy:
-    if: github.ref == 'refs/heads/main' || github.ref == 'refs/heads/test' || github.ref == 'refs/heads/slide' || github.ref == 'refs/heads/overlay'
+    if: github.ref == 'refs/heads/main' || github.ref == 'refs/heads/test' || github.ref == 'refs/heads/slide' || github.ref == 'refs/heads/overlay' || github.ref == 'refs/heads/overlay-v09'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -29,4 +30,4 @@ jobs:
         with:
           apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-          command: ${{ github.ref == 'refs/heads/main' && 'deploy' || github.ref == 'refs/heads/slide' && 'deploy --name minimalist-online-slide' || github.ref == 'refs/heads/overlay' && 'deploy --name minimalist-online-overlay' || 'deploy --name minimalist-online-test' }}
+          command: ${{ github.ref == 'refs/heads/main' && 'deploy' || github.ref == 'refs/heads/slide' && 'deploy --name minimalist-online-slide' || github.ref == 'refs/heads/overlay' && 'deploy --name minimalist-online-overlay' || github.ref == 'refs/heads/overlay-v09' && 'deploy --name minimalist-online-v09' || 'deploy --name minimalist-online-test' }}
