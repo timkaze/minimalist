@@ -31,6 +31,8 @@ export interface PRec {
   hesStops: number; hesFirst: number; hesPass: number;
   /** 種類ごと：表で置いた回数・裏で使った回数 */
   faces: Partial<Record<Kind, [number, number]>>;
+  /** 一石二鳥で置いた回数（種類ごと） */
+  boths: Partial<Record<Kind, number>>;
   /** 排除の内訳：盤から／手放すで／止まったマスで捨て山から */
   removedBy: { board: number; letgo: number; discard: number };
   /** 種類ごとの排除した枚数 */
@@ -79,7 +81,7 @@ export function playGame(o: GameOpts): GRec {
   const rand = () => { rs = (rs + 0x6d2b79f5) | 0; let t = rs; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
   const recs: PRec[] = Array.from({ length: o.n }, () => ({
     finished: false, finishRound: -1, left: 0, leftKinds: {}, removed: 0, bought: {}, permRound: {}, stops: { buy: 0, remove: 0, none: 0 }, turns: 0, draws: 0,
-    hesStops: 0, hesFirst: 0, hesPass: 0, faces: {}, removedBy: { board: 0, letgo: 0, discard: 0 }, removedKinds: {}, hardGone: -1, hesGone: -1, handPlays: 0, ownedByRound: [], estLeft: 0,
+    hesStops: 0, hesFirst: 0, hesPass: 0, faces: {}, boths: {}, removedBy: { board: 0, letgo: 0, discard: 0 }, removedKinds: {}, hardGone: -1, hesGone: -1, handPlays: 0, ownedByRound: [], estLeft: 0,
   }));
   const face = (r: PRec, k: Kind, back: boolean) => { const f = (r.faces[k] ??= [0, 0]); f[back ? 1 : 0]++; };
   const gone = (r: PRec, k: Kind) => { r.removedKinds[k] = (r.removedKinds[k] ?? 0) + 1; };
@@ -105,6 +107,7 @@ export function playGame(o: GameOpts): GRec {
     applyAction(s, seat, a);
     if (a.type === 'face') {
       face(r, pendingKind!, a.side !== 'front');
+      if (a.side === 'both') r.boths[pendingKind!] = (r.boths[pendingKind!] ?? 0) + 1;
       if (pendingKind === 'HES') {
         if (s.turn === 'resolve') { r.hesStops++; if (p.placed.length === 1) r.hesFirst++; } else r.hesPass++;
       }

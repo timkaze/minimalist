@@ -5,6 +5,10 @@ import { GRec, GameOpts, Job, Pool } from './v09-arena';
 import { FAVS, Kind, MARKET_TILES, TILES } from '../src/v09/tiles';
 import { Params } from '../src/v09/value';
 
+{
+  const m = /^(\d+)(?:c(\d))?(?:i(\d))?$/.exec(process.env.V09_BOTH ?? '');
+  if (m) Object.assign(TILES.BOTH, { cost: +m[1], calmNeed: m[2] ? +m[2] : undefined, buyNeed: m[3] ? +m[3] : undefined });
+}
 const n = +(process.argv[2] ?? 4), N = +(process.argv[3] ?? 1200);
 const params: Params = JSON.parse(readFileSync('src/v09/params.json', 'utf8'));
 const pool = new Pool();
@@ -25,7 +29,14 @@ console.log(`- お気に入りを持つ勝者 ${pct(avg(all.filter(x => x.win > 
 console.log(`\n| お気に入り | コスト | 取られた試合 | 取ったラウンド（平均） | 取った人の勝率 | 取った席（1〜${n}番手の割合） |\n|---|---|---|---|---|---|`);
 for (const k of FAVS) {
   const got = all.filter(x => k in x.r.permRound);
-  console.log(`| ★${TILES[k].name} | ${TILES[k].cost} | ${pct(got.length / gs.length)} | ${avg(got.map(x => x.r.permRound[k]!)).toFixed(1)} | ${got.length ? pct(avg(got.map(x => x.win))) : '—'} | ${Array.from({ length: n }, (_, i) => (got.length ? pct(got.filter(x => x.seat === i).length / got.length) : '—')).join(' / ')} |`);
+  console.log(`| ★${TILES[k].name} | ${TILES[k].cost}${TILES[k].calmNeed ? `・理性${TILES[k].calmNeed}` : TILES[k].buyNeed ? `・衝動${TILES[k].buyNeed}` : ''} | ${pct(got.length / gs.length)} | ${avg(got.map(x => x.r.permRound[k]!)).toFixed(1)} | ${got.length ? pct(avg(got.map(x => x.win))) : '—'} | ${Array.from({ length: n }, (_, i) => (got.length ? pct(got.filter(x => x.seat === i).length / got.length) : '—')).join(' / ')} |`);
+}
+{
+  // 一石二鳥を取った人が，取ってから1手番あたり何回使ったか（種類ごと）
+  const got = all.filter(x => 'BOTH' in x.r.permRound);
+  const turns = got.reduce((a, x) => a + Math.max(1, x.r.turns - x.r.permRound.BOTH! + 1), 0);
+  const uses = MARKET_TILES.map(k => [k, got.reduce((a, x) => a + (x.r.boths[k] ?? 0), 0)] as const).filter(x => x[1] > 0).sort((a, b) => b[1] - a[1]);
+  if (got.length) console.log(`\n一石二鳥を取った人が使った回数（取ってからの1手番あたり）：計 ${(uses.reduce((a, x) => a + x[1], 0) / turns).toFixed(2)} 回（${uses.map(([k, c]) => `${TILES[k as Kind].name} ${(c / turns).toFixed(2)}`).join('・')}）`);
 }
 console.log(`\nふつうのタイルを買った人：${MARKET_TILES.map(k => `${TILES[k as Kind].name} ${pct(avg(all.map(x => ((x.r.bought[k] ?? 0) > 0 ? 1 : 0))))}`).join('・')}`);
 pool.close();
