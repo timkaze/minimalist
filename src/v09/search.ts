@@ -34,17 +34,36 @@ function fork(s: State, seat: number): State {
   return { ...s, players, log: [] };
 }
 
-/** とっておき：持ち越す手札（ためらい以外を優先して上限まで） */
-function chooseKeep(p: Player): Set<number> {
-  if (!p.perms.includes('KEEP')) return new Set();
-  return new Set(p.hand.filter(c => !c.fresh).sort((a, b) => (a.kind === 'HES' ? 1 : 0) - (b.kind === 'HES' ? 1 : 0)).slice(0, KEEP_MAX).map(c => c.id));
+/** とっておき：持ち越す手札．上限までの組を全部比べ，手番の終わりの持ち物の評価が一番良いもの */
+function chooseKeep(p: Player, ev: Evaluator): Set<number> {
+  const none = new Set<number>();
+  if (!p.perms.includes('KEEP')) return none;
+  const hand = distinct(p.hand.filter(c => !c.fresh));
+  if (!hand.length) return none;
+  const options: Tile[][] = [[]];
+  for (let i = 0; i < hand.length; i++) {
+    options.push([hand[i]]);
+    if (KEEP_MAX >= 2) {
+      const twin = p.hand.find(c => !c.fresh && c.kind === hand[i].kind && c.id !== hand[i].id);
+      if (twin) options.push([hand[i], twin]);
+      for (let j = i + 1; j < hand.length; j++) options.push([hand[i], hand[j]]);
+    }
+  }
+  // 評価が同じなら，ためらい以外をなるべく多く持ち越す（式に手札の項が無いと，どれも同じ評価になるため）
+  let best = none, bestV = Infinity;
+  for (const o of options) {
+    const keep = new Set(o.map(c => c.id));
+    const v = ev.end(zonesAfter(p, [], none, keep)) - 1e-6 * o.filter(c => c.kind !== 'HES').length;
+    if (v < bestV - 1e-9) { bestV = v; best = keep; }
+  }
+  return best;
 }
 
 /** 止まったマスで何を取得・排除するか：手番の終わりの持ち物の評価が一番良くなるように，1枚ずつ足していく */
 export function resolveBest(s: State, seat: number, o: SearchOpts): { action: Action; value: number } {
   const p = s.players[seat], ev = o.ev;
   const fx = hereFx(p);
-  const keep = chooseKeep(p);
+  const keep = chooseKeep(p, ev);
   const none = new Set<number>();
   const buy: Kind[] = [];
   const removed: Tile[] = [];

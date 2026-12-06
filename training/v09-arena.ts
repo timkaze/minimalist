@@ -5,10 +5,10 @@ import { spawn } from 'node:child_process';
 import { cpus } from 'node:os';
 import { createInterface } from 'node:readline';
 import { fileURLToPath } from 'node:url';
-import { Action, State, applyAction, hereFx, newGame, ownedTiles } from '../src/v09/engine';
+import { Action, Player, State, applyAction, hereFx, newGame, ownedTiles } from '../src/v09/engine';
 import { chooseSearch } from '../src/v09/search';
-import { Evaluator, KI, Params, counts, makeEvaluator, zonesAfter } from '../src/v09/value';
-import { Kind } from '../src/v09/tiles';
+import { Evaluator, KI, Params, Zones, counts, makeEvaluator, zonesAfter } from '../src/v09/value';
+import { FAVS, Kind, MARKET_TILES, TILES } from '../src/v09/tiles';
 
 const HARD: Kind[] = ['HES', 'JUNK', 'WANT'];
 const NONE: ReadonlySet<number> = new Set();
@@ -130,17 +130,107 @@ export type Job =
   /** 数値の良さ：全員が同じ数値で，全員が終えるまで打つ．片付け終わるまでの手番の平均（終わらなかった人は，打ち切りまでの手番＋見積もり） */
   | { type: 'eval'; params: Params; seeds: number[]; players: number[]; plies: number; cap: number }
   /** 試合の記録をそのまま返す */
-  | { type: 'games'; games: GameOpts[] };
-export type JobResult = { score: number; finished: number } | { games: GRec[] };
+  | { type: 'games'; games: GameOpts[] }
+  /** 「この道具／お気に入りをもし持っていたら」を，実際に先まで打って測る */
+  | WhatIfJob;
+export type JobResult = { score: number; finished: number } | { games: GRec[] } | WhatIfResult;
 
 export function runJob(job: Job): JobResult {
   if (job.type === 'games') return { games: job.games.map(playGame) };
+  if (job.type === 'whatif') return sampleWhatIf(job);
   let total = 0, fin = 0, n = 0;
   job.seeds.forEach((seed, g) => {
     const rec = playGame({ n: job.players[g % job.players.length], seed, params: [job.params], plies: job.plies, playOut: true, cap: job.cap });
     for (const r of rec.players) { total += r.finished ? r.finishRound : job.cap + r.estLeft; if (r.finished) fin++; n++; }
   });
   return { score: total / n, finished: fin / n };
+}
+
+// ---- 「もし持っていたら」を先まで打って測る ----
+
+export interface WhatIfJob {
+  type: 'whatif';
+  params: Params;
+  seeds: number[];
+  players: number[];
+  /** 試し打ちの中の読みの深さ */
+  plies: number;
+  /** 手番の終わりのうち，測る割合 */
+  sample: number;
+  /** 1つの持ち物あたりの試し打ちの数 */
+  rollouts: number;
+  /** 試し打ちを打ち切る手番の数（残りは評価関数で見積もる） */
+  horizon: number;
+  /** 1つの場面で試す「1つ足す」の数（無作為に選ぶ） */
+  singles: number;
+  /** 上乗せを測る組の候補と，1つの場面で試す組の数 */
+  pairs: [Kind, Kind][];
+  pairsPer: number;
+}
+/** d＝（足した場合の片付け終わるまでの手番）−（足さない場合）．負なら早く片付く．has＝その種類をすでに持っていた */
+export interface WhatIfResult {
+  single: { k: Kind; round: number; has: boolean; d: number }[];
+  /** syn＝dAB − dA − dB．負なら，一緒に持つと単独の合計より早い */
+  pair: { a: Kind; b: Kind; round: number; dA: number; dB: number; dAB: number }[];
+  decisions: number;
+}
+
+const zonesNow = (p: Player): Zones => ({ bag: counts(p.bag), disc: counts(p.discard), hand: counts(p.hand), perms: p.perms });
+
+/** その持ち物で手番を迎えるところから，1人で先まで打って，片付け終わるまでの手番の数（打ち切ったら評価関数の見積もりを足す） */
+function rolloutFrom(s: State, p0: Player, add: Kind[], seeds: number[], horizon: number, ev: Evaluator, plies: number): number {
+  let total = 0;
+  for (const seed of seeds) {
+    const p = structuredClone(p0);
+    add.forEach((k, i) => { if (TILES[k].perm) p.perms.push(k); else p.bag.push({ id: 900000 + i, kind: k }); });
+    const t: State = { players: [p], market: { ...s.market }, favShown: [...s.favShown], favQueue: [...s.favQueue], current: 0, round: 1, phase: 'play', turn: p.perms.includes('DIG') && p.discard.length ? 'dig' : 'move', winners: [], log: [], rng: seed, nextId: s.nextId, playOut: true };
+    let rs = seed >>> 0;
+    const rand = () => { rs = (rs + 0x6d2b79f5) | 0; let x = rs; x = Math.imul(x ^ (x >>> 15), x | 1); x ^= x + Math.imul(x ^ (x >>> 7), x | 61); return ((x ^ (x >>> 14)) >>> 0) / 4294967296; };
+    let turns = 0;
+    while (t.phase === 'play' && turns < horizon) {
+      const r = t.round;
+      while (t.phase === 'play' && t.round === r) applyAction(t, 0, chooseSearch(t, { ev, plies, rand }));
+      turns++;
+    }
+    total += p.finished ? turns : turns + ev.end(zonesNow(p));
+  }
+  return total / seeds.length;
+}
+
+function sampleWhatIf(job: WhatIfJob): WhatIfResult {
+  const ev = evOf(job.params);
+  const out: WhatIfResult = { single: [], pair: [], decisions: 0 };
+  job.seeds.forEach((seed, g) => {
+    const n = job.players[g % job.players.length];
+    const s = newGame(Array.from({ length: n }, (_, i) => ({ name: `B${i}`, isBot: true })), seed);
+    let rs = (seed ^ 0x51ed270b) >>> 0;
+    const rand = () => { rs = (rs + 0x6d2b79f5) | 0; let x = rs; x = Math.imul(x ^ (x >>> 15), x | 1); x ^= x + Math.imul(x ^ (x >>> 7), x | 61); return ((x ^ (x >>> 14)) >>> 0) / 4294967296; };
+    while (s.phase === 'play' && s.round <= 40) {
+      const seat = s.current, p = s.players[seat], round = s.round;
+      const a = chooseSearch(s, { ev, plies: job.plies, rand });
+      applyAction(s, seat, a);
+      // 手番を終えた直後の持ち物で測る（片付け終えた人は除く）
+      if (a.type !== 'resolve' || p.finished || s.phase !== 'play' || rand() >= job.sample) continue;
+      out.decisions++;
+      const seeds = Array.from({ length: job.rollouts }, () => (rand() * 2 ** 32) | 0);
+      const memo = new Map<string, number>();
+      const val = (add: Kind[]) => { const key = [...add].sort().join('+'); let v = memo.get(key); if (v === undefined) memo.set(key, v = rolloutFrom(s, p, add, seeds, job.horizon, ev, job.plies)); return v; };
+      const base = val([]);
+      const own = new Set(ownedTiles(p).map(c => c.kind));
+      const can = (k: Kind) => !(TILES[k].perm && p.perms.includes(k));
+      const pool = [...MARKET_TILES, ...FAVS].filter(can);
+      for (let i = 0; i < job.singles && pool.length; i++) {
+        const k = pool.splice(Math.floor(rand() * pool.length), 1)[0];
+        out.single.push({ k, round, has: own.has(k), d: +(val([k]) - base).toFixed(3) });
+      }
+      const pairs = job.pairs.filter(([x, y]) => can(x) && can(y));
+      for (let i = 0; i < job.pairsPer && pairs.length; i++) {
+        const [x, y] = pairs.splice(Math.floor(rand() * pairs.length), 1)[0];
+        out.pair.push({ a: x, b: y, round, dA: +(val([x]) - base).toFixed(3), dB: +(val([y]) - base).toFixed(3), dAB: +(val([x, y]) - base).toFixed(3) });
+      }
+    }
+  });
+  return out;
 }
 
 /** 仕事を並べて回す（働き手のプロセスは使い回す）．結果は jobs と同じ順 */

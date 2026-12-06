@@ -6,6 +6,7 @@
 > **ボット**：先読み（`src/v09/search.ts`．袋の中身の種類ごとに「引いたらどうなるか」を3枚先まで読む．部屋のボットは2枚先まで）＋評価関数（`src/v09/value.ts`．持ち物から「あと何手番で片付け終わるか」を見積もる式）．式の中の数値は `src/v09/params.json`．
 > - 数値の調整：`npx tsx training/v09-evolve.ts 名前 50 42 60`（自己対戦で，片付け終わるまでの手番が短くなるように調整する．結果は `training/v09-runs/名前/params.json`．`INIT=…/params.json SIGMA=0.2` で続きから）
 > - 統計：`npx tsx training/v09-metrics.ts 名前 2000`（長さ・席ごとの勝率・タイルごとの採用と裏で使った割合・買わないと決めた側の勝率．結果は `training/v09-runs/名前/metrics.md`）
+> - 「もし持っていたら」の測定：`npx tsx training/v09-whatif.ts 名前 700`（対戦の途中の持ち物に，タイルやお気に入りをただで1つ（または2つ）足した場合と足さない場合を，それぞれ片付け終わるまで打って比べる．ボットの買い方を通さずにタイルの強さと，組み合わせの上乗せが分かる．結果は `…/whatif.md`）
 > - 対戦の土台は `training/v09-arena.ts`（1試合を記録つきで回す．並列数は環境変数 `JOBS`）
 > ルールは Obsidian の `ミニマリスト_オーバーレイ版_ルール原本_v0.9_下書き.md`．公開先は https://minimalist-online-v09.garireonetk.workers.dev （push で自動デプロイ）．
 >

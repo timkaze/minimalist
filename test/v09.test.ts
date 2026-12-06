@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { Action, Player, State, Tile, applyAction, fxAt, hereFx, newGame, ownedTiles, printedFx } from '../src/v09/engine';
 import { Kind } from '../src/v09/tiles';
 import { chooseAction } from '../src/v09/bot';
-import { counts, zonesAfter } from '../src/v09/value';
+import { KI, counts, makeEvaluator, pairKey, zeros, zonesAfter } from '../src/v09/value';
 
 const game = (n = 2) => newGame(Array.from({ length: n }, (_, i) => ({ name: `P${i + 1}` })), 12345);
 let id = 1000;
@@ -332,6 +332,30 @@ describe('v0.9 ボットの先読み', () => {
     }
     expect(s.phase).toBe('over');
     if (s.players.every(p => p.finished)) expect(sawFinishedWhilePlaying).toBe(true);
+  });
+});
+
+describe('v0.9 評価の式', () => {
+  const zones = (ks: Kind[], hand: Kind[] = [], perms: Kind[] = []) => ({ bag: counts(ks.map(kind => ({ kind }))), disc: zeros(), hand: counts(hand.map(kind => ({ kind }))), perms });
+  const start: Kind[] = ['WANT', 'WANT', 'DOUBT', 'JUNK', 'HES', 'HES', 'HES'];
+  it('タイルを1枚捨てて評価が悪くなることはない（初期の袋＋道具から，どの1枚を抜いても）', () => {
+    const ev = makeEvaluator();
+    const own: Kind[] = [...start, 'DOWN', 'RESOLVE', 'DANSHARI', 'LETGO', 'FREE', 'BREATH'];
+    const base = ev.end(zones(own));
+    for (let i = 0; i < own.length; i++) {
+      const k = own[i];
+      // 初期のタイルは，捨てれば必ず良くなる
+      if (KI[k] <= KI.HES) expect(ev.end(zones(own.filter((_, j) => j !== i)))).toBeLessThan(base);
+    }
+    expect(ev.end(zones([]))).toBe(0);
+  });
+  it('組み合わせの項：2つとも持っているときだけ速くなる．手札の項：手札にあるときだけ', () => {
+    const plain = makeEvaluator();
+    const ev = makeEvaluator({ [pairKey('LETGO', 'COMPARE')]: 0.1, 'hand.LETGO': 0.1 });
+    const one = zones([...start, 'LETGO']), both = zones([...start, 'LETGO', 'COMPARE']);
+    expect(ev.end(one)).toBeCloseTo(plain.end(one));
+    expect(ev.end(both)).toBeLessThan(plain.end(both));
+    expect(ev.end(zones(start, ['LETGO']))).toBeLessThan(plain.end(zones(start, ['LETGO'])));
   });
 });
 

@@ -23,11 +23,13 @@ const gauss = () => Math.sqrt(-2 * Math.log(1 - rand())) * Math.cos(2 * Math.PI 
 const seedsFor = (gen: number, n: number) => Array.from({ length: n }, (_, i) => (gen * 100003 + i * 7919 + 17) | 0);
 const players = [2, 3, 4];
 const evalJob = (params: Params, seeds: number[]): Job => ({ type: 'eval', params, seeds, players, plies: PLIES, cap: CAP });
-const toParams = (mu: number[]): Params => Object.fromEntries(PARAM_NAMES.map((k, i) => [k, +Math.exp(mu[i]).toPrecision(4)]));
+// はじめの数値に組み合わせの項（pair.*・hand.*）があれば，それも一緒に調整する
+const NAMES = [...PARAM_NAMES, ...Object.keys(init).filter(k => !PARAM_NAMES.includes(k) && init[k] > 0)];
+const toParams = (mu: number[]): Params => Object.fromEntries(NAMES.map((k, i) => [k, +Math.exp(mu[i]).toPrecision(4)]));
 
 const pool = new Pool();
-let mu = PARAM_NAMES.map(k => Math.log(init[k]));
-let sigma: number[] = PARAM_NAMES.map(k => (FIX.has(k) ? 0 : +(process.env.SIGMA ?? 0.35)));
+let mu = NAMES.map(k => Math.log(init[k]));
+let sigma: number[] = NAMES.map(k => (FIX.has(k) ? 0 : +(process.env.SIGMA ?? 0.35)));
 const t0 = Date.now();
 log(`== ${NAME}：世代 ${GENS}，候補 ${POP}，上位 ${ELITE}，試合 ${GAMES}／候補，読みの深さ ${PLIES}`);
 // 測り直し用の試合の組（世代をまたいで同じ）：平均の数値の良さの推移を見る
