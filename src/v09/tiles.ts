@@ -12,7 +12,7 @@ export type Kind =
   | 'WANT' | 'DOUBT' | 'JUNK' | 'HES'                                   // 初期の袋（裏なし）
   | 'DOWN' | 'BREATH' | 'STRETCH' | 'FREE'                              // 裏なし（向きだけ）
   | 'RESOLVE' | 'TREAT' | 'DANSHARI' | 'CALM' | 'COMPARE' | 'MEMO' | 'LETGO' | 'DETOUR' // 両面
-  | 'KEEP' | 'KODAWARI' | 'DIG' | 'HOME' | 'BAG';                          // お気に入り（永続．袋に入らない）
+  | 'KEEP' | 'DIG' | 'BAG' | 'BOTH';                          // お気に入り（永続．袋に入らない）
 
 /**
  * 裏（脇に置く）の効果
@@ -74,11 +74,11 @@ export const TILES: Record<Kind, TileDef> = {
   // 2026-12-06（2回目）：とっておき「手札を2枚まで持ち越す」→「手番の初めに1枚引いて手札に持つ」．すぐ使う → こだわり（コスト5）．
   //   掘り出し物「捨て山から1枚を手札へ」→「袋へ戻す」（持つと 3.1 手番早く，飛び抜けて強かった）．大容量ゴミ袋 コスト4・衝動2 → コスト3・衝動1
   KEEP:    t('KEEP', 'とっておき', [], 4, { perm: true, weight: 0, buyNeed: 1, note: '手番の初めに，袋から1枚引いて手札に持つ（手札は手番中いつでも置ける．置かなければ手番の終わりに捨て山へ）' }),
-  KODAWARI: t('KODAWARI', 'こだわり', [], 5, { perm: true, weight: 0, buyNeed: 1, note: '止まったマスの額・量 +1（効果なしのマスには足さない）' }),
   DIG:     t('DIG', '掘り出し物', [], 5, { perm: true, weight: 0, buyNeed: 1, note: '手番の初めに，捨て山から1枚を選んで袋に戻せる' }),
-  // 2026-12-06：定位置 コスト4→2（理性の列は額が最大3なので，4では買えなかった）
-  HOME:    t('HOME', '定位置', [], 2, { perm: true, weight: 0, calmNeed: 1, note: '脇に置いたタイルは，手番の終わりに捨て山ではなく袋へ戻る' }),
   BAG:     t('BAG', '大容量ゴミ袋', [], 3, { perm: true, weight: 0, buyNeed: 1, note: '量のマスで止まったら，盤に置いたタイルだけでなく，捨て山のタイルも排除できる（重さと条件はふつうどおり）' }),
+  // 2026-12-06（3回目）：こだわり（持つと 5.0 手番早く，取った人が 77% 勝った）と定位置（持つと 1.8 手番遅くなった）を外し，一石二鳥を足した
+  // コストは仮（3・理性1）．コスト5・条件なしと比べている途中
+  BOTH:    t('BOTH', '一石二鳥', [], 3, { perm: true, weight: 0, calmNeed: 1, note: '両面のタイルを，裏の効果を使ってから表で盤に置ける（動けて，その手番に排除もできる）' }),
 };
 
 export const isPerm = (k: Kind) => !!TILES[k].perm;
@@ -86,8 +86,8 @@ export const isPerm = (k: Kind) => !!TILES[k].perm;
 export const STARTING_BAG: [Kind, number][] = [['WANT', 2], ['DOUBT', 1], ['JUNK', 1], ['HES', 3]];
 /** 市場のふつうのタイル（12種．在庫は人数ぶん） */
 export const MARKET_TILES: Kind[] = ['DOWN', 'RESOLVE', 'TREAT', 'BREATH', 'STRETCH', 'DANSHARI', 'CALM', 'FREE', 'COMPARE', 'MEMO', 'LETGO', 'DETOUR'];
-/** お気に入り（5種．各1枚．はじめから全部並べる） */
-export const FAVS: Kind[] = ['KEEP', 'KODAWARI', 'DIG', 'HOME', 'BAG'];
+/** お気に入り（4種．各1枚．はじめから全部並べる） */
+export const FAVS: Kind[] = ['KEEP', 'DIG', 'BAG', 'BOTH'];
 /** 並び順（袋・捨て山の一覧） */
 export const KIND_ORDER = Object.keys(TILES) as Kind[];
 

@@ -25,7 +25,7 @@ describe('v0.9 準備と盤', () => {
   it('初期の袋は7枚，決心チップも目標も無い', () => {
     const s = game(3);
     for (const p of s.players) expect(p.bag.map(c => c.kind).sort()).toEqual(['DOUBT', 'HES', 'HES', 'HES', 'JUNK', 'WANT', 'WANT']);
-    expect(s.favShown.length).toBe(5); // はじめから全部並ぶ
+    expect(s.favShown.length).toBe(4); // はじめから全部並ぶ
     expect(s.favQueue.length).toBe(0);
     expect(s.market.DOWN).toBe(3);
     expect(Object.keys(s.market)).not.toContain('DRAG');
@@ -200,15 +200,6 @@ describe('v0.9 お気に入り', () => {
     expect(q.hand.length).toBe(0);
     expect(q.discard.some(c => c.id === kept.id)).toBe(true);
   });
-  it('こだわり：止まったマスの額・量 +1（効果なしのマスには足さない）', () => {
-    const s = game();
-    const p = me(s);
-    p.perms.push('KODAWARI');
-    expect(fxAt(p, { x: 1, y: 0 })).toEqual({ kind: 'buy', amount: 3 });
-    expect(fxAt(p, { x: 0, y: -1 })).toEqual({ kind: 'remove', amount: 2 });
-    expect(fxAt(p, { x: 2, y: -1 })).toEqual({ kind: 'remove', amount: 1 });
-    expect(fxAt(p, { x: 0, y: 0 }).kind).toBe('none');
-  });
   it('掘り出し物：手番の初めに捨て山から1枚を袋へ戻せる', () => {
     const s = game(2);
     s.players[1].perms.push('DIG');
@@ -220,16 +211,48 @@ describe('v0.9 お気に入り', () => {
     expect(s.players[1].hand.length).toBe(0);
     expect(s.turn).toBe('move');
   });
-  it('定位置：脇のタイルは手番の終わりに袋へ戻る', () => {
+  it('一石二鳥：裏の効果を使ってから表で置ける．動けて，効果も効き，その手番に排除できる', () => {
     const s = game();
     const p = me(s);
-    p.perms.push('HOME');
     draw(s, 'DANSHARI');
-    act(s, { type: 'face', side: 'back' });
+    expect(() => act(s, { type: 'face', side: 'both', dir: 'D' })).toThrow(); // お気に入りが無い
+    p.perms.push('BOTH');
+    act(s, { type: 'face', side: 'both', dir: 'D' });
+    expect(p.pos).toEqual({ x: 0, y: -1 });
+    expect(p.aside.length).toBe(0);
+    expect(hereFx(p)).toEqual({ kind: 'remove', amount: 2 }); // 量1 + 断捨離の裏 +1
     act(s, { type: 'stop' });
-    act(s, { type: 'resolve', buy: [], remove: [] });
-    expect(p.bag.some(c => c.kind === 'DANSHARI')).toBe(true);
-    expect(p.discard.length).toBe(0);
+    act(s, { type: 'resolve', buy: [], remove: [p.placed[0].id] });
+    expect(p.removed).toBe(1);
+  });
+  it('一石二鳥：決心は盤に置いたまま，ためらい1枚を通り抜ける．手放すは効果を使ってから置く', () => {
+    const s = game();
+    const p = me(s);
+    p.perms.push('BOTH');
+    draw(s, 'RESOLVE');
+    act(s, { type: 'face', side: 'both', dir: 'R' });
+    draw(s, 'HES');
+    act(s, { type: 'face', side: 'front', dir: 'L' });
+    expect(s.turn).toBe('move');
+    expect(p.placed.map(c => c.kind)).toEqual(['RESOLVE', 'HES']);
+    draw(s, 'HES');
+    act(s, { type: 'face', side: 'front', dir: 'L' });
+    expect(s.turn).toBe('resolve'); // 2枚目は止まる
+
+    const t = game();
+    const q = me(t);
+    q.perms.push('BOTH');
+    const w = tiles('WANT')[0];
+    q.discard.push(w);
+    draw(t, 'LETGO');
+    act(t, { type: 'face', side: 'both', dir: 'L' });
+    expect(t.turn).toBe('letgo');
+    expect(q.pos).toEqual({ x: 0, y: 0 }); // まだ置いていない
+    act(t, { type: 'letgo', id: w.id });
+    expect(q.removed).toBe(1);
+    expect(q.pos).toEqual({ x: -1, y: 0 });
+    expect(q.placed.map(c => c.kind)).toEqual(['LETGO']);
+    expect(ownedTiles(q).length).toBe(8); // 初期7 + 足した欲しい + 手放す − 排除した1枚
   });
   it('大容量ゴミ袋：捨て山のタイルも，盤のタイルと同じように排除できる（重さは数える）', () => {
     const s = game();
@@ -301,7 +324,7 @@ describe('v0.9 ボットの先読み', () => {
     for (const seed of [11, 12, 13]) {
       const s = newGame([{ name: 'A', isBot: true }, { name: 'B', isBot: true }, { name: 'C', isBot: true }], seed);
       // お気に入りの効果も通るように，はじめから持たせる
-      s.players[0].perms.push('HOME', 'KODAWARI');
+      s.players[0].perms.push('BOTH');
       s.players[1].perms.push('KEEP', 'BAG', 'DIG');
       let guard = 0;
       while (s.phase === 'play' && s.round <= 25 && guard++ < 20000) {

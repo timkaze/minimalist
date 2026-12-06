@@ -13,8 +13,6 @@ export const MAX_ROUNDS = 60;
 export const FAV_DISPLAY = 2;
 /** お気に入りをはじめから全部並べる（各1枚の取り合い） */
 export const FAV_ALL = true;
-/** 試すための切り替え（検証のスクリプトが書き換える）．kodawari：こだわりが足す相手（both＝額と量／buy＝額だけ／remove＝量だけ） */
-export const TRY: { kodawari: 'both' | 'buy' | 'remove' } = { kodawari: 'both' };
 /** 並びを流すのに払う額 */
 export const FLUSH_COST = 1;
 /** 後手の初手のおまけを付けるか（newGame の opts.seatBonus で試合ごとに変えられる） */
@@ -51,7 +49,8 @@ export function printedFx(pos: Pos): Fx {
 // ---- 状態 ----
 
 export interface Tile { id: number; kind: Kind }
-export interface Placed extends Tile { pos: Pos }
+/** on：裏の効果も効いている（一石二鳥で，裏の効果を使ってから表で置いた．量 +n・額 +n・決心） */
+export interface Placed extends Tile { pos: Pos; on?: boolean }
 export type HandTile = Tile;
 
 /**
@@ -88,6 +87,8 @@ export interface Player {
   drew: boolean;
   /** この手番に並びを流すのに使った額 */
   flushSpent: number;
+  /** 一石二鳥：裏の効果（見比べる・手放す）の途中で，このあと表で置くタイルと向き */
+  deferred: { tile: Tile; dir: Dir } | null;
   /** 後手の初手のおまけ：最初の手番だけ，止まった額のマスの額に足す（最初の手番の終わりに0になる） */
   firstBonus: number;
 }
@@ -121,6 +122,8 @@ export type Action =
   | { type: 'play'; id: number }
   | { type: 'face'; side: 'front'; dir: Dir }
   | { type: 'face'; side: 'back' }
+  /** 一石二鳥：裏の効果を使ってから，表で置いて dir へ出る */
+  | { type: 'face'; side: 'both'; dir: Dir }
   /** 見比べる：使う1枚 */
   | { type: 'pick'; id: number }
   /** 手放す：捨て山から排除する1枚（null は排除しない） */
@@ -154,7 +157,7 @@ export function newGame(setup: { name: string; isBot?: boolean; botType?: string
   for (const p of setup) {
     const bag: Tile[] = [];
     for (const [k, n] of STARTING_BAG) for (let i = 0; i < n; i++) bag.push({ id: s.nextId++, kind: k });
-    s.players.push({ name: p.name, isBot: !!p.isBot, botType: p.botType, bag, discard: [], placed: [], aside: [], hand: [], pending: null, reveal: [], pos: { x: 0, y: 0 }, perms: [], removed: 0, gone: [], bought: 0, finished: false, drew: false, flushSpent: 0, firstBonus: Array.isArray(opts.seatBonus) ? opts.seatBonus[s.players.length] ?? 0 : (opts.seatBonus ?? SEAT_BONUS) ? seatBonusOf(s.players.length, setup.length) : 0 });
+    s.players.push({ name: p.name, isBot: !!p.isBot, botType: p.botType, bag, discard: [], placed: [], aside: [], hand: [], pending: null, reveal: [], pos: { x: 0, y: 0 }, perms: [], removed: 0, gone: [], bought: 0, finished: false, drew: false, flushSpent: 0, deferred: null, firstBonus: Array.isArray(opts.seatBonus) ? opts.seatBonus[s.players.length] ?? 0 : (opts.seatBonus ?? SEAT_BONUS) ? seatBonusOf(s.players.length, setup.length) : 0 });
   }
   s.log.push('ゲーム開始');
   return s;
@@ -163,22 +166,24 @@ export function newGame(setup: { name: string; isBot?: boolean; botType?: string
 // ---- 手番の中で使う計算（画面・ボットからも使う） ----
 
 /** 持ち物の全部（お気に入りは数えない） */
-export const ownedTiles = (p: Player): Tile[] => [...p.bag, ...p.discard, ...p.placed, ...p.aside, ...p.hand, ...p.reveal, ...(p.pending ? [p.pending] : [])];
+export const ownedTiles = (p: Player): Tile[] => [...p.bag, ...p.discard, ...p.placed, ...p.aside, ...p.hand, ...p.reveal, ...(p.pending ? [p.pending] : []), ...(p.deferred ? [p.deferred.tile] : [])];
 export const favCost = (p: Player) => p.perms.reduce((n, k) => n + (TILES[k].cost ?? 0), 0);
 /** まだ袋から引けるか（袋が空なら捨て山を戻して引く） */
 export const canDraw = (p: Player) => p.bag.length > 0 || p.discard.length > 0;
 /** 止める前に，袋から1枚引く必要があるか */
 export const mustDraw = (p: Player) => !p.drew && canDraw(p);
 /** 脇のタイルの効果の合計 */
-export const asideSum = (p: Player, type: 'buy' | 'rem') => p.aside.reduce((n, c) => n + (TILES[c.kind].back?.type === type ? TILES[c.kind].back!.n ?? 0 : 0), 0);
-export const asideCount = (p: Player, type: string) => p.aside.filter(c => TILES[c.kind].back?.type === type).length;
+/** 効果が効いているタイル：脇に置いたタイルと，一石二鳥で裏の効果を使ってから盤に置いたタイル */
+const active = (p: Player): Tile[] => (p.placed.some(c => c.on) ? [...p.aside, ...p.placed.filter(c => c.on)] : p.aside);
+export const asideSum = (p: Player, type: 'buy' | 'rem') => active(p).reduce((n, c) => n + (TILES[c.kind].back?.type === type ? TILES[c.kind].back!.n ?? 0 : 0), 0);
+export const asideCount = (p: Player, type: string) => active(p).filter(c => TILES[c.kind].back?.type === type).length;
 
 /** そのマスで止まったときの効果：この手番のタイルが載っていれば効果なし．額・量には脇のタイルが足す */
 export function fxAt(p: Player, pos: Pos): Fx {
   if (p.placed.some(c => samePos(c.pos, pos))) return NO_FX;
   const fx = printedFx(pos);
   if (fx.kind === 'none') return fx;
-  const add = (fx.kind === 'buy' ? asideSum(p, 'buy') + p.firstBonus : asideSum(p, 'rem')) + (p.perms.includes('KODAWARI') && (TRY.kodawari === 'both' || TRY.kodawari === fx.kind) ? 1 : 0);
+  const add = fx.kind === 'buy' ? asideSum(p, 'buy') + p.firstBonus : asideSum(p, 'rem');
   return add ? { kind: fx.kind, amount: fx.amount + add } : fx;
 }
 export const hereFx = (p: Player): Fx => fxAt(p, p.pos);
@@ -230,21 +235,56 @@ function beginPending(s: State, p: Player, tile: Tile): void {
   else s.turn = 'face';
 }
 
-/** 表：今いるマスに置き，矢印の向きへ1マス出る（盤の外なら動かない）．ためらいは止まる（決心が脇にあれば止まらない） */
+/** 表：今いるマスに置き，矢印の向きへ1マス出る（盤の外なら動かない）．ためらいは止まる（決心が効いていれば止まらない） */
 function placeFront(s: State, p: Player, dir: Dir): void {
   const tile = p.pending!;
-  if (!TILES[tile.kind].dirs.includes(dir)) throw new RuleError('その向きには出られません');
-  p.placed.push({ id: tile.id, kind: tile.kind, pos: { ...p.pos } });
   p.pending = null;
+  placeTile(s, p, tile, dir, false);
+}
+
+/** on：裏の効果も効かせたまま置く（一石二鳥） */
+function placeTile(s: State, p: Player, tile: Tile, dir: Dir, on: boolean): void {
+  if (!TILES[tile.kind].dirs.includes(dir)) throw new RuleError('その向きには出られません');
+  p.placed.push(on ? { id: tile.id, kind: tile.kind, pos: { ...p.pos }, on: true } : { id: tile.id, kind: tile.kind, pos: { ...p.pos } });
   const next = step(p.pos, dir);
   if (inBoard(next)) p.pos = next;
   s.turn = 'move';
   if (tile.kind !== 'HES') return;
+  // 決心：脇にあれば捨て山へ送る．一石二鳥で盤に置いてあれば，効果だけ切れて盤に残る
   const i = p.aside.findIndex(c => TILES[c.kind].back?.type === 'hes');
-  if (i >= 0) {
-    p.discard.push(p.aside.splice(i, 1)[0]);
-    s.log.push(`${p.name}：決心でためらいを通り抜けた`);
-  } else s.turn = 'resolve';
+  const j = p.placed.findIndex(c => c.on && TILES[c.kind].back?.type === 'hes');
+  if (i >= 0) p.discard.push(p.aside.splice(i, 1)[0]);
+  else if (j >= 0) p.placed[j] = { id: p.placed[j].id, kind: p.placed[j].kind, pos: p.placed[j].pos };
+  else { s.turn = 'resolve'; return; }
+  s.log.push(`${p.name}：決心でためらいを通り抜けた`);
+}
+
+/** 一石二鳥：裏の効果を使ってから，表で置いて dir へ出る */
+function placeBoth(s: State, p: Player, dir: Dir): void {
+  const tile = p.pending!;
+  const b = TILES[tile.kind].back;
+  if (!b) throw new RuleError('このタイルに裏はありません');
+  if (!p.perms.includes('BOTH')) throw new RuleError('一石二鳥を持っていません');
+  if (!TILES[tile.kind].dirs.includes(dir)) throw new RuleError('その向きには出られません');
+  p.pending = null;
+  if (b.type === 'compare') {
+    const got = [takeFromBag(s, p), takeFromBag(s, p)].filter(Boolean) as Tile[];
+    if (got.length === 2) { p.deferred = { tile, dir }; p.reveal = got; s.turn = 'compare'; return; }
+    placeTile(s, p, tile, dir, false);
+    if (got.length === 1) beginPending(s, p, got[0]);
+    return;
+  }
+  if (b.type === 'letgo' && p.discard.length) { p.deferred = { tile, dir }; s.turn = 'letgo'; return; }
+  if (b.type === 'detour' || b.type === 'draw1') for (let i = b.type === 'detour' ? 2 : 1; i > 0; i--) { const c = takeFromBag(s, p); if (c) p.hand.push(c); }
+  placeTile(s, p, tile, dir, b.type === 'hes' || b.type === 'buy' || b.type === 'rem');
+}
+
+/** 一石二鳥：裏の効果（見比べる・手放す）が済んだので，取っておいたタイルを表で置く */
+function placeDeferred(s: State, p: Player): void {
+  if (!p.deferred) return;
+  const { tile, dir } = p.deferred;
+  p.deferred = null;
+  placeTile(s, p, tile, dir, false);
 }
 
 /** 裏：脇に置いて効果を使う */
@@ -301,7 +341,7 @@ export function applyAction(s: State, seat: number, a: Action): void {
     }
     case 'face': {
       if (s.turn !== 'face' || !p.pending) throw new RuleError('面を選ぶ場面ではありません');
-      if (a.side === 'back') placeBack(s, p); else placeFront(s, p, a.dir);
+      if (a.side === 'back') placeBack(s, p); else if (a.side === 'both') placeBoth(s, p, a.dir); else placeFront(s, p, a.dir);
       return;
     }
     case 'pick': {
@@ -310,6 +350,7 @@ export function applyAction(s: State, seat: number, a: Action): void {
       if (!c) throw new RuleError('めくったタイルから選んでください');
       p.discard.push(...p.reveal.filter(x => x !== c));
       p.reveal = [];
+      placeDeferred(s, p); // 一石二鳥：見比べる自身を先に表で置いてから，選んだ1枚を使う
       beginPending(s, p, c);
       return;
     }
@@ -326,6 +367,7 @@ export function applyAction(s: State, seat: number, a: Action): void {
         s.log.push(`${p.name}：手放すで捨て山の「${TILES[c.kind].name}」を排除`);
       }
       s.turn = 'move';
+      placeDeferred(s, p);
       return;
     }
     case 'stop': {
@@ -414,8 +456,8 @@ function resolve(s: State, p: Player, a: { buy: Kind[]; remove: number[]; keep?:
 }
 
 function endTurn(s: State, p: Player): void {
-  // 脇のタイル：捨て山へ（定位置があれば袋へ）
-  (p.perms.includes('HOME') ? p.bag : p.discard).push(...p.aside);
+  // 脇のタイルは捨て山へ
+  p.discard.push(...p.aside);
   p.aside = [];
   // 残った手札は捨て山へ
   p.discard.push(...p.hand);

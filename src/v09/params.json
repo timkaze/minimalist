@@ -31,7 +31,6 @@
  "fav.BAG": 0.01,
  "fav.DIG": 0.095,
  "fav.KEEP": 0.07,
- "fav.HOME": 0.001,
  "baseSpeed": 0.05713,
  "maxSpeed": 1.172,
  "cleanSpeed": 4.696,
@@ -46,5 +45,5 @@
  "aside.hes": 0.4257,
  "hand": 0.1652,
  "midScale": 0.9162,
- "fav.KODAWARI": 0.25
+ "fav.BOTH": 0.1
 }

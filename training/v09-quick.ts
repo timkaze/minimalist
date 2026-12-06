@@ -1,5 +1,5 @@
 // v0.9（試作）：1つの人数だけで手早く確かめる（席ごとの勝率・お気に入りの取られ方・よく買われるタイル）
-//   npx tsx training/v09-quick.ts 人数 試合数   （BAN=HOME で，全員がその種類を取得しない）
+//   npx tsx training/v09-quick.ts 人数 試合数   （BAN=BOTH で，全員がその種類を取得しない）
 import { readFileSync } from 'node:fs';
 import { GRec, GameOpts, Job, Pool } from './v09-arena';
 import { FAVS, Kind, MARKET_TILES, TILES } from '../src/v09/tiles';

@@ -21,8 +21,8 @@ const SAMPLE = +(process.env.SAMPLE ?? 0.2), ROLLOUTS = +(process.env.ROLLOUTS ?
 const SINGLES = +(process.env.SINGLES ?? 6), PAIRS_PER = +(process.env.PAIRS_PER ?? 2), PLIES = +(process.env.PLIES ?? 1);
 /** 上乗せを測る組：お気に入り×道具（狙った組み合わせ）と，道具×道具 */
 const PAIRS: [Kind, Kind][] = [
-  ['KEEP', 'DETOUR'], ['KEEP', 'CALM'], ['KEEP', 'LETGO'], ['KODAWARI', 'LETGO'], ['KODAWARI', 'DANSHARI'], ['KODAWARI', 'BAG'],
-  ['DIG', 'LETGO'], ['DIG', 'RESOLVE'], ['DIG', 'DANSHARI'], ['HOME', 'DANSHARI'], ['HOME', 'RESOLVE'], ['HOME', 'LETGO'], ['HOME', 'MEMO'],
+  ['KEEP', 'DETOUR'], ['KEEP', 'CALM'], ['KEEP', 'LETGO'], ['BOTH', 'LETGO'], ['BOTH', 'DANSHARI'], ['BOTH', 'RESOLVE'], ['BOTH', 'DETOUR'],
+  ['DIG', 'LETGO'], ['DIG', 'RESOLVE'], ['DIG', 'DANSHARI'],
   ['BAG', 'COMPARE'], ['BAG', 'DANSHARI'], ['BAG', 'MEMO'],
   ['COMPARE', 'LETGO'], ['DETOUR', 'LETGO'], ['CALM', 'LETGO'], ['DETOUR', 'RESOLVE'], ['MEMO', 'DANSHARI'], ['RESOLVE', 'DANSHARI'],
   ['BREATH', 'LETGO'], ['DETOUR', 'CALM'], ['TREAT', 'LETGO'], ['COMPARE', 'DETOUR'],

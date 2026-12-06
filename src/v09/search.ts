@@ -105,7 +105,11 @@ export function candidates(s: State): Action[] {
   const p = s.players[s.current];
   switch (s.turn) {
     case 'dig': return [{ type: 'dig', id: null }, ...distinct(p.discard).map(c => ({ type: 'dig', id: c.id }) as Action)];
-    case 'face': return [...TILES[p.pending!.kind].dirs.map(dir => ({ type: 'face', side: 'front', dir }) as Action), ...(TILES[p.pending!.kind].back ? [{ type: 'face', side: 'back' } as Action] : [])];
+    case 'face': {
+      const d = TILES[p.pending!.kind];
+      return [...d.dirs.map(dir => ({ type: 'face', side: 'front', dir }) as Action), ...(d.back ? [{ type: 'face', side: 'back' } as Action] : []),
+        ...(d.back && p.perms.includes('BOTH') ? d.dirs.map(dir => ({ type: 'face', side: 'both', dir }) as Action) : [])];
+    }
     case 'compare': return distinct(p.reveal).map(c => ({ type: 'pick', id: c.id }) as Action);
     case 'letgo': return [{ type: 'letgo', id: null }, ...distinct(p.discard.filter(c => canDropAt(c.kind, p.pos.x))).map(c => ({ type: 'letgo', id: c.id }) as Action)];
     case 'move': return [...(canDraw(p) ? [{ type: 'draw' } as Action] : []), ...(mustDraw(p) ? [] : [{ type: 'stop' } as Action]), ...distinct(p.hand).map(c => ({ type: 'play', id: c.id }) as Action)];
@@ -145,7 +149,7 @@ function actionValue(s: State, seat: number, a: Action, o: SearchOpts, depth: nu
     }
     return v;
   }
-  const chance = a.type === 'face' && a.side === 'back' && CHANCE_BACK.has(TILES[p.pending!.kind].back!.type);
+  const chance = a.type === 'face' && a.side !== 'front' && CHANCE_BACK.has(TILES[p.pending!.kind].back!.type);
   const n = chance ? (depth >= 2 ? 1 : o.samples ?? 3) : 1;
   const rand = o.rand ?? Math.random;
   let v = 0;

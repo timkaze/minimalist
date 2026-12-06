@@ -285,7 +285,7 @@ function boardHTML(p: Player, mine: boolean): string {
       const pick = picks.find(c => samePos(c.pos, pos));
       const cls = ['cell', pf.kind, here ? 'here' : '', pick ? 'pick' : '', x === 0 && y === 0 ? 'start' : '', isSpecial(pos) ? 'special' : ''].join(' ');
       const printed = x === 0 && y === 0 ? '<span class="pf st">START</span>' : pf.kind === 'none' ? '' : `<span class="pf"><small>${pf.kind === 'buy' ? '額' : '量'}</small>${pf.amount}</span>`;
-      const tile = top ? tileHTML(top.kind, { seq: p.placed.indexOf(top) + 1, stack: stack.length, cls: `${stack.length > 1 ? 'stacked' : ''} ${isNew && top === newest ? 'new' : ''}` }) : '';
+      const tile = top ? tileHTML(top.kind, { seq: p.placed.indexOf(top) + 1, stack: stack.length, cls: `${stack.length > 1 ? 'stacked' : ''} ${isNew && top === newest ? 'new' : ''} ${top.on ? 'on2' : ''}` }) : '';
       h += `<div class="${cls}" style="--a:${Math.min(1, 0.16 + pf.amount * 0.12)}" ${pick ? `data-dir="${pick.dir}"` : ''}>${printed}${tile}
         ${here ? `<span class="herebadge">${st.turn === 'face' ? '出る向きを選ぶ' : 'いまここ'}</span>` : ''}${pick ? `<span class="pickar">${ARROW[pick.dir]}</span>` : ''}</div>`;
     }
@@ -330,10 +330,10 @@ function marketHTML(buying: boolean, x = 0, left = Infinity): string {
 }
 
 /** 向きの選択：十字キーの並び */
-function dpadHTML(dirs: Dir[], sub: (d: Dir) => string): string {
+function dpadHTML(dirs: Dir[], sub: (d: Dir) => string, attr = 'data-dir'): string {
   const rows = (['U', 'LR', 'D'] as const).map(r => dirs.filter(d => r.includes(d))).filter(r => r.length);
   const col: Record<Dir, number> = { U: 2, D: 2, L: 1, R: 3 };
-  return `<div class="dpad">${rows.map((r, i) => r.map(d => `<button data-dir="${d}" class="dirbtn" style="grid-row:${i + 1};grid-column:${col[d]}"><b>${ARROW[d]}</b><small>${esc(sub(d))}</small></button>`).join('')).join('')}</div>`;
+  return `<div class="dpad">${rows.map((r, i) => r.map(d => `<button ${attr}="${d}" class="dirbtn" style="grid-row:${i + 1};grid-column:${col[d]}"><b>${ARROW[d]}</b><small>${esc(sub(d))}</small></button>`).join('')).join('')}</div>`;
 }
 
 const TURN_TEXT: Record<State['turn'], string> = { dig: '掘り出し物を選ぶ', move: 'タイルを引くか，止める', face: '表か裏かを選ぶ', compare: '使う1枚を選ぶ', letgo: '捨て山から排除する1枚を選ぶ', resolve: '止まったマスの効果を使う' };
@@ -381,7 +381,7 @@ function seatTipHTML(i: number): string {
 }
 
 function tipFor(target: Element): { key: string; html: string } | null {
-  if (target.closest('button, a, input, select, summary, [data-dir], [data-rm], [data-play], [data-dig], [data-pick], [data-letgo], .tip')) return null;
+  if (target.closest('button, a, input, select, summary, [data-dir], [data-both], [data-rm], [data-play], [data-dig], [data-pick], [data-letgo], .tip')) return null;
   const tile = target.closest<HTMLElement>('.tile[data-k]');
   if (tile) {
     const kind = tile.dataset.k as Kind;
@@ -500,7 +500,8 @@ function controlsHTML(): string {
       const hes = tile.kind === 'HES' ? (asideCount(p, 'hes') ? '（決心で通り抜ける）' : '（出た先で止まる）') : '';
       return `<div class="facebox"><div class="pend">${tileHTML(tile.kind)}<span><b>${d.name}</b>${hes}</span></div>
         <div class="faceopts"><div class="fo"><span class="fl">表：盤に置いて出る</span>${dpadHTML(d.dirs, dest)}</div>
-        ${d.back ? `<div class="fo"><span class="fl">裏：脇に置く</span><button id="useBack" class="backbtn"><b>${d.back.short}</b><small>${esc(d.back.text)}</small></button></div>` : ''}</div></div>`;
+        ${d.back ? `<div class="fo"><span class="fl">裏：脇に置く</span><button id="useBack" class="backbtn"><b>${d.back.short}</b><small>${esc(d.back.text)}</small></button></div>` : ''}
+        ${d.back && p.perms.includes('BOTH') ? `<div class="fo both"><span class="fl">★一石二鳥：裏（${d.back.short}）を使ってから，表で置いて出る</span>${dpadHTML(d.dirs, dest, 'data-both')}</div>` : ''}</div></div>`;
     }
     case 'compare':
       return `<p><b>見比べる</b>：使う1枚を選んでください（もう1枚は捨て山へ）</p>
@@ -564,6 +565,7 @@ function bindControls() {
   q('#letgoSkip')?.addEventListener('click', () => act({ type: 'letgo', id: null }));
   q('#flush')?.addEventListener('click', () => { sel.buy = []; act({ type: 'flush' }); });
   each('[data-dir]', b => act({ type: 'face', side: 'front', dir: b.dataset.dir as Dir }));
+  each('[data-both]', b => act({ type: 'face', side: 'both', dir: b.dataset.both as Dir }));
   each('[data-play]', b => act({ type: 'play', id: +b.dataset.play! }));
   each('[data-dig]', b => act({ type: 'dig', id: +b.dataset.dig! }));
   each('[data-pick]', b => act({ type: 'pick', id: +b.dataset.pick! }));

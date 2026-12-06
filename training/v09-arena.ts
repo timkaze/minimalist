@@ -104,7 +104,7 @@ export function playGame(o: GameOpts): GRec {
     }
     applyAction(s, seat, a);
     if (a.type === 'face') {
-      face(r, pendingKind!, a.side === 'back');
+      face(r, pendingKind!, a.side !== 'front');
       if (pendingKind === 'HES') {
         if (s.turn === 'resolve') { r.hesStops++; if (p.placed.length === 1) r.hesFirst++; } else r.hesPass++;
       }
