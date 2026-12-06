@@ -99,6 +99,8 @@ export interface State {
   favShown: Kind[];
   /** お気に入りの山（先頭が一番上） */
   favQueue: Kind[];
+  /** お気に入りの在庫（試すルール用．無ければ各1枚） */
+  favLeft?: Partial<Record<Kind, number>>;
   current: number;
   round: number;
   phase: 'play' | 'over';
@@ -136,14 +138,19 @@ export class RuleError extends Error {}
  */
 export const seatBonusOf = (seat: number, n: number) => (n === 4 ? [0, 0, 1, 2][seat] ?? 0 : 0);
 
-/** opts.seatBonus：true／false で既定の付け方のあり・なし．数の並びなら，席ごとのおまけをそのまま指定（比べるため） */
-export function newGame(setup: { name: string; isBot?: boolean; botType?: string }[], seed: number, opts: { seatBonus?: boolean | number[] } = {}): State {
+/**
+ * opts.seatBonus：true／false で既定の付け方のあり・なし．数の並びなら，席ごとのおまけをそのまま指定（比べるため）
+ * opts.favAll：お気に入りを山にせず，はじめから全部並べる（試すルール）．opts.favCopies：お気に入りの在庫（既定は各1枚）
+ */
+export function newGame(setup: { name: string; isBot?: boolean; botType?: string }[], seed: number, opts: { seatBonus?: boolean | number[]; favAll?: boolean; favCopies?: number } = {}): State {
   const s: State = { players: [], market: {}, favShown: [], favQueue: [], current: 0, round: 1, phase: 'play', turn: 'move', winners: [], log: [], rng: seed, nextId: 1 };
   for (const k of MARKET_TILES) s.market[k] = Math.max(2, setup.length);
   const favs = [...FAVS];
   shuffle(favs, s);
-  s.favShown = favs.slice(0, FAV_DISPLAY);
-  s.favQueue = favs.slice(FAV_DISPLAY);
+  const shown = opts.favAll ? favs.length : FAV_DISPLAY;
+  s.favShown = favs.slice(0, shown);
+  s.favQueue = favs.slice(shown);
+  if (opts.favCopies && opts.favCopies > 1) s.favLeft = Object.fromEntries(favs.map(k => [k, opts.favCopies!]));
   for (const p of setup) {
     const bag: Tile[] = [];
     for (const [k, n] of STARTING_BAG) for (let i = 0; i < n; i++) bag.push({ id: s.nextId++, kind: k });
@@ -389,8 +396,11 @@ function resolve(s: State, p: Player, a: { buy: Kind[]; remove: number[]; keep?:
   for (const k of a.buy) {
     if (isPerm(k)) {
       p.perms.push(k);
-      s.favShown = s.favShown.filter(x => x !== k);
-      if (s.favQueue.length) s.favShown.push(s.favQueue.shift()!);
+      if (s.favLeft) s.favLeft[k] = (s.favLeft[k] ?? 1) - 1;
+      if ((s.favLeft?.[k] ?? 0) <= 0) {
+        s.favShown = s.favShown.filter(x => x !== k);
+        if (s.favQueue.length) s.favShown.push(s.favQueue.shift()!);
+      }
     } else {
       s.market[k]!--;
       const c: HandTile = { id: s.nextId++, kind: k };

@@ -61,6 +61,9 @@ export interface GameOpts {
   eps?: number;
   /** 後手の初手のおまけ（省いたらルールの既定．数の並びなら席ごとの値） */
   seatBonus?: boolean | number[];
+  /** お気に入りをはじめから全部並べる／お気に入りの在庫（'players' は人数ぶん） */
+  favAll?: boolean;
+  favCopies?: number | 'players';
 }
 
 const yardstick = makeEvaluator();
@@ -68,7 +71,7 @@ const evCache = new Map<string, Evaluator>();
 const evOf = (p: Params) => { const k = JSON.stringify(p); let e = evCache.get(k); if (!e) evCache.set(k, e = makeEvaluator(p)); return e; };
 
 export function playGame(o: GameOpts): GRec {
-  const s: State = newGame(Array.from({ length: o.n }, (_, i) => ({ name: `B${i}`, isBot: true })), o.seed, o.seatBonus === undefined ? {} : { seatBonus: o.seatBonus });
+  const s: State = newGame(Array.from({ length: o.n }, (_, i) => ({ name: `B${i}`, isBot: true })), o.seed, { ...(o.seatBonus === undefined ? {} : { seatBonus: o.seatBonus }), favAll: o.favAll, favCopies: o.favCopies === 'players' ? o.n : o.favCopies });
   s.playOut = !!o.playOut;
   const cap = o.cap ?? 60;
   const evs = Array.from({ length: o.n }, (_, i) => evOf(o.params[i % o.params.length]));
