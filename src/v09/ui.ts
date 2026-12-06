@@ -93,16 +93,25 @@ function tileHTML(kind: Kind, o: { side?: 'front' | 'back'; cls?: string; attr?:
   const cost = o.cost && d.cost !== null ? `<span class="c-cost" title="取得コスト">${d.cost}</span>` : '';
   if (d.perm) {
     const need = o.cost && d.buyNeed ? `<span class="c-imp" title="衝動${d.buyNeed}以上の列で取得">衝${d.buyNeed}</span>` : o.cost && d.calmNeed ? `<span class="c-imp calm" title="理性${d.calmNeed}以上の列で取得">理${d.calmNeed}</span>` : '';
-    return `<div class="tile k-perm ${o.cls ?? ''}" ${o.attr ?? ''} data-k="${kind}"><span class="fx">★</span><span class="nm">${d.name}</span>${cost}${need}</div>`;
+    return `<div class="tile v9 k-perm ${o.cls ?? ''}" ${o.attr ?? ''} data-k="${kind}"><span class="star">★</span>${bigHTML(d.face ?? [])}<span class="nm">${d.name}</span>${cost}${need}</div>`;
   }
   const back = o.side === 'back' && !!d.back;
   const tl = o.seq ? `<span class="seq">${o.seq}</span>` : cost;
   const tr = (o.stack ?? 0) > 1 ? `<span class="stk">${o.stack}枚</span>` : (o.count ?? 0) > 1 ? `<span class="cnt">×${o.count}</span>` : '';
   const bl = `<span class="c-w" title="捨てる重さ">重${d.weight}</span>`;
   const br = d.dropNeed ? `<span class="c-calm" title="理性${d.dropNeed}以上の列で排除">理${d.dropNeed}</span>` : '';
-  const center = back ? `<span class="bkfx">${d.back!.short}</span>` : d.back ? `<span class="bk">裏 ${d.back.short}</span>` : '';
-  const arrows = back ? '' : d.dirs.map(x => `<i class="ar ${x}"></i>`).join('');
-  return `<div class="tile ${back ? 'k-back' : 'k-front'} ${o.cls ?? ''}" ${o.attr ?? ''} data-k="${kind}">${arrows}${center}<span class="nm">${d.name}</span>${tl}${tr}${bl}${br}</div>`;
+  // 脇に置いた裏：全面が紫で，効果だけを大きく
+  if (back) return `<div class="tile v9 k-back ${o.cls ?? ''}" ${o.attr ?? ''} data-k="${kind}">${bigHTML(d.back!.lines)}${tl}${tr}${bl}${br}</div>`;
+  // 表：辺に矢印．中央は，表の効果（ためらい）／裏の効果（紫の枠）／どちらも無ければ名前を小さく
+  const center = (d.face ? `<span class="fe">${bigHTML(d.face)}</span>` : '') + (d.back ? `<span class="bk"><i>裏</i>${bigHTML(d.back.lines)}</span>` : '') || `<span class="nm">${d.name}</span>`;
+  const arrows = d.dirs.map(x => `<i class="ar ${x}"></i>`).join('');
+  return `<div class="tile v9 k-front ${d.dirs.map(x => `a${x}`).join(' ')} ${o.cls ?? ''}" ${o.attr ?? ''} data-k="${kind}">${arrows}${center}${tl}${tr}${bl}${br}</div>`;
+}
+
+/** タイルに大きく書く文字．一番長い行の文字数で大きさを決める（l2〜l4） */
+function bigHTML(lines: string[]): string {
+  const n = Math.min(4, Math.max(2, ...lines.map(l => [...l].length)));
+  return `<span class="lines l${n}">${lines.map(l => `<span>${l}</span>`).join('')}</span>`;
 }
 
 const tileText = (kind: Kind): string => {

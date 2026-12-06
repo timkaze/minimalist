@@ -24,7 +24,8 @@ export type Kind =
  *   detour：袋から2枚引いて手札に持つ
  */
 export type BackType = 'hes' | 'buy' | 'rem' | 'draw1' | 'compare' | 'letgo' | 'detour';
-export interface Back { type: BackType; n?: number; short: string; text: string }
+/** short：1行の短い言い方．lines：タイルに大きく書く文字（1行4文字まで・2行まで）．text：くわしい説明 */
+export interface Back { type: BackType; n?: number; short: string; lines: string[]; text: string }
 
 export interface TileDef {
   kind: Kind;
@@ -33,6 +34,8 @@ export interface TileDef {
   dirs: Dir[];
   /** 裏：脇に置いたときの効果（無ければ表だけ） */
   back?: Back;
+  /** タイルに大きく書く文字（表の効果．お気に入りは効果の要約）．1行4文字まで・2行まで */
+  face?: string[];
   /** 取得コスト（null は市場に無い） */
   cost: number | null;
   /** 捨てる重さ */
@@ -49,36 +52,36 @@ export interface TileDef {
 }
 
 const t = (kind: Kind, name: string, dirs: Dir[], cost: number | null, o: Partial<TileDef> = {}): TileDef => ({ kind, name, dirs, cost, weight: 1, ...o });
-const back = (type: BackType, short: string, text: string, n?: number): Back => ({ type, short, text, n });
+const back = (type: BackType, short: string, text: string, n?: number, lines: string[] = [short]): Back => ({ type, short, lines, text, n });
 
 export const TILES: Record<Kind, TileDef> = {
   WANT:    t('WANT', '欲しい', ['U'], null, { weight: 2 }),
   DOUBT:   t('DOUBT', '迷い', ['L'], null),
   JUNK:    t('JUNK', 'ガラクタ', ['R'], null, { weight: 2, dropNeed: 1 }),
-  HES:     t('HES', 'ためらい', ['R', 'L'], null, { weight: 2, dropNeed: 1 }),
+  HES:     t('HES', 'ためらい', ['R', 'L'], null, { weight: 2, dropNeed: 1, face: ['必ず', '止まる'] }),
   DOWN:    t('DOWN', '片付けたい', ['D'], 1),
   // 2026-12-06：決心の表を↓から→へ（一番強い裏と安い↓を1枚で兼ねていたため）
-  RESOLVE: t('RESOLVE', '決心', ['R'], 2, { back: back('hes', '止まらない', '脇にあるあいだ，ためらい1枚で止まらない．使ったら決心を捨て山へ送る') }),
+  RESOLVE: t('RESOLVE', '決心', ['R'], 2, { back: back('hes', 'ためらい無効', '脇にあるあいだ，ためらい1枚で止まらない．使ったら決心を捨て山へ送る', undefined, ['ためらい', '無効']) }),
   TREAT:   t('TREAT', 'ご褒美', ['U'], 2, { back: back('buy', '額+2', '止まったマスの額 +2', 2) }),
   BREATH:  t('BREATH', '深呼吸', ['L', 'D'], 2),
   STRETCH: t('STRETCH', '背伸び', ['R', 'U'], 2),
   DANSHARI: t('DANSHARI', '断捨離', ['D'], 3, { back: back('rem', '量+1', '止まったマスの量 +1', 1) }),
   // 2026-12-05：冷静の裏は「理性の条件を無視」だったが，あまり使わないので「1枚を手札に」へ．道連れ袋（1枚の重さを0に）は断捨離の上位互換なので外した
-  CALM:    t('CALM', '冷静', ['L'], 3, { back: back('draw1', '1枚を手札に', '袋から1枚引いて手札に持つ．手札は手番中いつでも置ける') }),
+  CALM:    t('CALM', '冷静', ['L'], 3, { back: back('draw1', '手札+1', '袋から1枚引いて手札に持つ．手札は手番中いつでも置ける', undefined, ['手札', '+1']) }),
   FREE:    t('FREE', '気まま', ['U', 'D', 'L', 'R'], 3),
-  COMPARE: t('COMPARE', '見比べる', ['R'], 3, { back: back('compare', '2枚から1枚', '袋から2枚めくり，1枚を引いたタイルとして使い，もう1枚は捨て山へ送る') }),
+  COMPARE: t('COMPARE', '見比べる', ['R'], 3, { back: back('compare', '2枚から1枚選ぶ', '袋から2枚めくり，1枚を引いたタイルとして使い，もう1枚は捨て山へ送る', undefined, ['2枚から', '1枚選ぶ']) }),
   MEMO:    t('MEMO', '思い出の品', ['U'], 3, { weight: 2, dropNeed: 2, back: back('rem', '量+2', '止まったマスの量 +2', 2) }),
-  LETGO:   t('LETGO', '手放す', ['L'], 4, { back: back('letgo', '捨て山から排除', '捨て山から1枚を排除する．重さは数えない．排除の条件は今いる列で見る') }),
-  DETOUR:  t('DETOUR', '寄り道', ['D'], 4, { back: back('detour', '2枚を手札に', '袋から2枚引いて手札に持つ．手札は手番中いつでも置ける') }),
+  LETGO:   t('LETGO', '手放す', ['L'], 4, { back: back('letgo', '捨て山から1枚排除', '捨て山から1枚を排除する．重さは数えない．排除の条件は今いる列で見る', undefined, ['捨て山', '1枚排除']) }),
+  DETOUR:  t('DETOUR', '寄り道', ['D'], 4, { back: back('detour', '手札+2', '袋から2枚引いて手札に持つ．手札は手番中いつでも置ける', undefined, ['手札', '+2']) }),
   // ---- お気に入り：構築を伸ばす型だけ（単体では働かない／邪魔なタイルの性質を消さない） ----
   // 2026-12-06（2回目）：とっておき「手札を2枚まで持ち越す」→「手番の初めに1枚引いて手札に持つ」．すぐ使う → こだわり（コスト5）．
   //   掘り出し物「捨て山から1枚を手札へ」→「袋へ戻す」（持つと 3.1 手番早く，飛び抜けて強かった）．大容量ゴミ袋 コスト4・衝動2 → コスト3・衝動1
-  KEEP:    t('KEEP', 'とっておき', [], 4, { perm: true, weight: 0, buyNeed: 1, note: '手番の初めに，袋から1枚引いて手札に持つ（手札は手番中いつでも置ける．置かなければ手番の終わりに捨て山へ）' }),
-  DIG:     t('DIG', '掘り出し物', [], 5, { perm: true, weight: 0, buyNeed: 1, note: '手番の初めに，捨て山から1枚を選んで袋に戻せる' }),
-  BAG:     t('BAG', '大容量ゴミ袋', [], 3, { perm: true, weight: 0, buyNeed: 1, note: '量のマスで止まったら，盤に置いたタイルだけでなく，捨て山のタイルも排除できる（重さと条件はふつうどおり）' }),
+  KEEP:    t('KEEP', 'とっておき', [], 4, { perm: true, weight: 0, buyNeed: 1, face: ['毎手番', '手札+1'], note: '手番の初めに，袋から1枚引いて手札に持つ（手札は手番中いつでも置ける．置かなければ手番の終わりに捨て山へ）' }),
+  DIG:     t('DIG', '掘り出し物', [], 5, { perm: true, weight: 0, buyNeed: 1, face: ['捨て山', '→袋'], note: '手番の初めに，捨て山から1枚を選んで袋に戻せる' }),
+  BAG:     t('BAG', '大容量ゴミ袋', [], 3, { perm: true, weight: 0, buyNeed: 1, face: ['捨て山', 'も排除'], note: '量のマスで止まったら，盤に置いたタイルだけでなく，捨て山のタイルも排除できる（重さと条件はふつうどおり）' }),
   // 2026-12-06（3回目）：こだわり（持つと 5.0 手番早く，取った人が 77% 勝った）と定位置（持つと 1.8 手番遅くなった）を外し，一石二鳥を足した
   // コスト5・条件なし：4人戦の 48% で取られる（平均 7.7 ラウンド目）．3・理性1 だと 17% しか取られなかった（理性の列で額3に届くのは一番上の2マスだけ）
-  BOTH:    t('BOTH', '一石二鳥', [], 5, { perm: true, weight: 0, note: '両面のタイルを，裏の効果を使ってから表で盤に置ける（動けて，その手番に排除もできる）' }),
+  BOTH:    t('BOTH', '一石二鳥', [], 5, { perm: true, weight: 0, face: ['裏→表', '両方'], note: '両面のタイルを，裏の効果を使ってから表で盤に置ける（動けて，その手番に排除もできる）' }),
 };
 
 export const isPerm = (k: Kind) => !!TILES[k].perm;

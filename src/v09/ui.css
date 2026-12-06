@@ -1,10 +1,32 @@
 /* v0.9（試作）で足した見た目．土台は ../overlay/ui.css（両方読み込む） */
 
-/* 表：中央に「裏」の効果の短い名前．裏（脇に置いたタイル）：紫がかった面に効果の短い名前 */
-.tile .bk { font-size: .3em; font-weight: 800; line-height: 1; padding: .16em .42em; border-radius: .6em; color: #fff; background: #6b5bd6; white-space: nowrap; letter-spacing: -.03em; max-width: 92%; overflow: hidden; text-overflow: ellipsis; }
-.tile.k-back { background: linear-gradient(145deg, #efeafd, #cfc4f4); box-shadow: inset 0 0 0 1px #fff8, inset 0 -0.12em 0 #9d8fe0, 0 2px 6px #0007; }
-.tile.k-back .bkfx { font-size: .52em; font-weight: 800; color: #43349f; text-align: center; line-height: 1.15; letter-spacing: -.04em; padding: 0 .15em; }
-.tile.k-back::after { content: '裏'; position: absolute; left: .25em; top: .22em; font-size: .36em; font-weight: 800; color: #fff; background: #6b5bd6; border-radius: 50%; width: 1.5em; height: 1.5em; display: flex; align-items: center; justify-content: center; }
+/* タイルの顔：名前ではなく，効果を大きく書く
+   表：辺に矢印．中央は「表の効果（ためらい＝必ず止まる）」か「裏の効果（紫の枠）」．どちらも無いタイルは矢印だけなので，名前を小さく添える
+   裏（脇に置いたタイル）：全面が紫 */
+.tile.v9 .lines { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: .1em; font-weight: 800; line-height: 1; letter-spacing: -.06em; white-space: nowrap; }
+.tile.v9 .lines.l2 { font-size: .92em; } .tile.v9 .lines.l3 { font-size: .86em; } .tile.v9 .lines.l4 { font-size: .7em; }
+/* 上下の帯は四隅の印と↑↓の矢印の場所．←→の矢印がある側も空ける */
+.tile.v9.k-front { padding: .7em .2em; }
+.tile.v9.k-front.aL { padding-left: .58em; } .tile.v9.k-front.aR { padding-right: .58em; }
+.tile.v9 .ar { border-width: .4em; }
+.tile.v9 .ar.U { margin-left: -.4em; border-top-width: 0; border-bottom-width: .5em; } .tile.v9 .ar.D { margin-left: -.4em; border-bottom-width: 0; border-top-width: .5em; }
+.tile.v9 .ar.L { margin-top: -.4em; border-left-width: 0; border-right-width: .5em; } .tile.v9 .ar.R { margin-top: -.4em; border-right-width: 0; border-left-width: .5em; }
+.tile.v9.k-front .nm { margin: 0; font-size: .5em; }
+.tile.v9 .fe { color: #b3261e; }
+.tile.v9 .bk { position: relative; align-self: stretch; flex: 1; min-height: 0; display: flex; align-items: center; justify-content: center; border-radius: .3em; color: #fff; background: linear-gradient(180deg, #7767e0, #5646c0); box-shadow: inset 0 0 0 1px #fff5, 0 1px 2px #0005; }
+.tile.v9 .bk i { position: absolute; left: 50%; top: 0; transform: translate(-50%, -105%); font-style: normal; font-size: .4em; font-weight: 800; line-height: 1; padding: .12em .5em; border-radius: .6em; color: #fff; background: #43349f; white-space: nowrap; }
+.tile.v9.aU .bk i { top: auto; bottom: 0; transform: translate(-50%, 105%); }
+/* 盤に表で置いたタイル：裏の効果は使っていないので枠だけ．一石二鳥で置いたタイル（on2）は塗ったまま */
+.cell .tile.v9:not(.on2) .bk { background: #6b5bd61f; color: #4a3bb0; box-shadow: inset 0 0 0 1.5px #6b5bd6; }
+.cell .tile.v9:not(.on2) .bk i { background: #8f84d6; }
+.tile.v9.k-back { padding: .55em .15em .45em; color: #fff; background: linear-gradient(145deg, #8272ea, #5646c0); box-shadow: inset 0 0 0 1px #fff6, inset 0 -0.12em 0 #3a2c8f, 0 2px 6px #0007; }
+.tile.v9.k-back::after { content: '裏'; position: absolute; left: 50%; top: .12em; transform: translateX(-50%); font-size: .4em; font-weight: 800; line-height: 1; padding: .12em .5em; border-radius: .6em; color: #43349f; background: #fff; }
+.tile.v9.k-back .lines { margin-top: .3em; }
+/* お気に入り：効果の要約を大きく，名前は小さく */
+.tile.v9.k-perm .star { font-size: .5em; line-height: 1; color: #8a5a00; }
+.tile.v9.k-perm .lines { color: #4a2f00; gap: .06em; margin: .08em 0; }
+.tile.v9.k-perm .lines.l2, .tile.v9.k-perm .lines.l3 { font-size: .74em; } .tile.v9.k-perm .lines.l4 { font-size: .6em; }
+.tile.v9.k-perm .nm { margin: 0; font-size: .34em; font-weight: 700; opacity: .85; }
 .tile.fresh { outline: 2px dashed var(--gold); outline-offset: 1px; }
 .cell.special { box-shadow: inset 0 0 0 1px #fff3; }
 
@@ -37,15 +59,19 @@ button.backbtn:hover:not(:disabled) { background: linear-gradient(180deg, #5a4db
 button.backbtn b { font-size: 18px; } button.backbtn small { font-size: 11px; color: inherit; opacity: .9; line-height: 1.35; }
 
 @media (max-width: 600px) {
-  .cell .tile .bk { display: none; }
+  /* 市場の一覧：効果の文字が読める大きさに */
+  .market .info .tile.v9, .panel .info .tile.v9 { --s: 58px; }
+  /* 盤の上：矢印だけのタイルは名前を添える（土台の指定では盤の上の名前を消している） */
+  .cell .tile.v9.k-front .nm { display: block; font-size: .6em; }
+  .cell .tile.v9.k-front { padding: .62em .12em; } .cell .tile.v9.k-front.aL { padding-left: .5em; } .cell .tile.v9.k-front.aR { padding-right: .5em; }
   .tray { gap: 5px; margin-top: 6px; }
   .trayrow { padding: 3px 6px 5px; min-height: 0; border-radius: 9px; }
   .trayrow .tl { font-size: 11px; margin-bottom: 2px; } .trayrow .tl small { display: none; }
-  .trayrow .tile.chip, .trayrow.pickable .tile { --s: 40px; }
-  .trayrow .chips { gap: 4px; min-height: 40px; }
+  .trayrow .tile.chip, .trayrow.pickable .tile { --s: 46px; }
+  .trayrow .chips { gap: 4px; min-height: 46px; }
   /* 表か裏か：画面の下の操作バーに収める */
   .panel.act .facebox { gap: 4px; }
-  .panel.act .facebox .pend { font-size: 12px; gap: 6px; } .panel.act .facebox .pend .tile { --s: 38px; }
+  .panel.act .facebox .pend { font-size: 12px; gap: 6px; } .panel.act .facebox .pend .tile { --s: 48px; }
   .panel.act .faceopts { gap: 6px; }
   .panel.act .faceopts .fl { font-size: 10px; }
   .panel.act .faceopts .dpad { padding: 0; }
