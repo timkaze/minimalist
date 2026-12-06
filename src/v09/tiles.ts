@@ -57,7 +57,8 @@ export const TILES: Record<Kind, TileDef> = {
   JUNK:    t('JUNK', 'ガラクタ', ['R'], null, { weight: 2, dropNeed: 1 }),
   HES:     t('HES', 'ためらい', ['R', 'L'], null, { weight: 2, dropNeed: 1 }),
   DOWN:    t('DOWN', '片付けたい', ['D'], 1),
-  RESOLVE: t('RESOLVE', '決心', ['D'], 2, { back: back('hes', '止まらない', '脇にあるあいだ，ためらい1枚で止まらない．使ったら決心を捨て山へ送る') }),
+  // 2026-12-06：決心の表を↓から→へ（一番強い裏と安い↓を1枚で兼ねていたため）
+  RESOLVE: t('RESOLVE', '決心', ['R'], 2, { back: back('hes', '止まらない', '脇にあるあいだ，ためらい1枚で止まらない．使ったら決心を捨て山へ送る') }),
   TREAT:   t('TREAT', 'ご褒美', ['U'], 2, { back: back('buy', '額+2', '止まったマスの額 +2', 2) }),
   BREATH:  t('BREATH', '深呼吸', ['L', 'D'], 2),
   STRETCH: t('STRETCH', '背伸び', ['R', 'U'], 2),
@@ -73,7 +74,8 @@ export const TILES: Record<Kind, TileDef> = {
   KEEP:    t('KEEP', 'とっておき', [], 4, { perm: true, weight: 0, buyNeed: 1, note: '手番の終わりに，手札を捨て山へ送らず持ち越せる（2枚まで）' }),
   QUICK:   t('QUICK', 'すぐ使う', [], 3, { perm: true, weight: 0, note: '取得したふつうのタイルを，袋ではなく手札に入れる（次の自分の手番の終わりまで持てる）' }),
   DIG:     t('DIG', '掘り出し物', [], 5, { perm: true, weight: 0, buyNeed: 1, note: '手番の初めに，捨て山から1枚を選んで手札に入れる' }),
-  HOME:    t('HOME', '定位置', [], 4, { perm: true, weight: 0, calmNeed: 1, note: '脇に置いたタイルは，手番の終わりに捨て山ではなく袋へ戻る' }),
+  // 2026-12-06：定位置 コスト4→2（理性の列は額が最大3なので，4では買えなかった）
+  HOME:    t('HOME', '定位置', [], 2, { perm: true, weight: 0, calmNeed: 1, note: '脇に置いたタイルは，手番の終わりに捨て山ではなく袋へ戻る' }),
   BAG:     t('BAG', '大容量ゴミ袋', [], 4, { perm: true, weight: 0, buyNeed: 2, note: '量のマスで止まったら，盤に置いたタイルだけでなく，捨て山のタイルも排除できる（重さと条件はふつうどおり）' }),
 };
 

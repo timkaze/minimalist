@@ -1,6 +1,6 @@
 // v0.9（試作）：調整したボット同士の対戦から統計を取り，metrics.md に書く
 //   npx tsx training/v09-metrics.ts 名前 [試合数=2000] [数値の JSON=src/v09/params.json]
-//   環境変数：PLIES（読みの深さ．既定2），PROBE（検査1つあたりの2人戦の数．既定400．0 で検査を省く）
+//   環境変数：PLIES（読みの深さ．既定2），PROBE（検査1つあたりの2人戦の数．既定400．0 で検査を省く），SEATBONUS（1：後手の初手のおまけあり／0：なし．省いたらルールの既定）
 //   結果：training/v09-runs/名前/metrics.md
 
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
@@ -21,7 +21,8 @@ async function games(specs: GameOpts[]): Promise<GRec[]> {
   for (let i = 0; i < specs.length; i += 10) jobs.push({ type: 'games', games: specs.slice(i, i + 10) });
   return (await pool.run<{ games: GRec[] }>(jobs)).flatMap(r => r.games);
 }
-const spec = (n: number, seed: number, extra: Partial<GameOpts> = {}): GameOpts => ({ n, seed, params: [params], plies: PLIES, ...extra });
+const SB = process.env.SEATBONUS === undefined ? {} : { seatBonus: process.env.SEATBONUS === '1' };
+const spec = (n: number, seed: number, extra: Partial<GameOpts> = {}): GameOpts => ({ n, seed, params: [params], plies: PLIES, ...SB, ...extra });
 const pct = (x: number, d = 0) => `${(100 * x).toFixed(d)}%`;
 const avg = (xs: number[]) => (xs.length ? xs.reduce((a, b) => a + b, 0) / xs.length : NaN);
 const quant = (xs: number[], q: number) => { const s = [...xs].sort((a, b) => a - b); return s.length ? s[Math.min(s.length - 1, Math.floor(q * s.length))] : NaN; };
@@ -31,7 +32,7 @@ const nm = (k: Kind) => TILES[k].name;
 
 const out: string[] = [];
 out.push(`## v0.9（試作）の統計：${NAME}`);
-out.push(`数値 ${PFILE}，読みの深さ ${PLIES}．通常の終わり方（だれかが終えたラウンドの最後まで．60ラウンドで打ち切り）`);
+out.push(`数値 ${PFILE}，読みの深さ ${PLIES}．通常の終わり方（だれかが終えたラウンドの最後まで．60ラウンドで打ち切り）${process.env.SEATBONUS === undefined ? '' : `．後手の初手のおまけ：${process.env.SEATBONUS === '1' ? 'あり' : 'なし'}`}`);
 
 // ---- 混ぜた卓（2〜4人） ----
 const mixed = await games(Array.from({ length: N }, (_, i) => spec([2, 3, 4][i % 3], 5000 + i)));

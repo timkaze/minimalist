@@ -1,6 +1,6 @@
 // オーバーレイ版 v0.9（試作）のルールのテスト
 import { describe, expect, it } from 'vitest';
-import { Action, Player, State, Tile, applyAction, fxAt, hereFx, newGame, ownedTiles, printedFx } from '../src/v09/engine';
+import { Action, Player, State, Tile, applyAction, fxAt, hereFx, newGame, ownedTiles, printedFx, seatBonusOf } from '../src/v09/engine';
 import { Kind } from '../src/v09/tiles';
 import { chooseAction } from '../src/v09/bot';
 import { KI, counts, makeEvaluator, pairKey, zeros, zonesAfter } from '../src/v09/value';
@@ -75,6 +75,7 @@ describe('v0.9 表と裏', () => {
 
     const t = game();
     draw(t, 'RESOLVE');
+    expect(t.turn).toBe('face'); // 表は→，裏は止まらない効果
     act(t, { type: 'face', side: 'back' });
     draw(t, 'HES');
     act(t, { type: 'face', side: 'front', dir: 'L' });
@@ -356,6 +357,25 @@ describe('v0.9 評価の式', () => {
     expect(ev.end(one)).toBeCloseTo(plain.end(one));
     expect(ev.end(both)).toBeLessThan(plain.end(both));
     expect(ev.end(zones(start, ['LETGO']))).toBeLessThan(plain.end(zones(start, ['LETGO'])));
+  });
+});
+
+describe('v0.9 後手の初手のおまけ', () => {
+  it('4人戦だけ：3番手 +1，4番手 +2', () => {
+    expect([0, 1, 2, 3].map(i => seatBonusOf(i, 4))).toEqual([0, 0, 1, 2]);
+    for (const n of [2, 3, 5, 6]) expect(Array.from({ length: n }, (_, i) => seatBonusOf(i, n))).toEqual(Array(n).fill(0));
+  });
+  it('最初の手番だけ，止まった額のマスの額に足す', () => {
+    const s = newGame(Array.from({ length: 4 }, (_, i) => ({ name: `P${i + 1}` })), 5, { seatBonus: true });
+    for (let seat = 0; seat < 4; seat++) {
+      draw(s, 'JUNK'); // (1,0) 額2
+      act(s, { type: 'stop' });
+      expect(hereFx(me(s)).amount).toBe(2 + seatBonusOf(seat, 4));
+      act(s, { type: 'resolve', buy: [], remove: [] });
+    }
+    draw(s, 'JUNK');
+    act(s, { type: 'stop' });
+    expect(s.players.map(p => p.firstBonus)).toEqual([0, 0, 0, 0]);
   });
 });
 

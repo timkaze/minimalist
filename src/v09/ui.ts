@@ -147,6 +147,7 @@ function rulesHTML() {
     <li><b>手札</b>：「寄り道」などで持ったタイルは，手番中いつでも出せます．残った手札は手番の終わりに捨て山へ</li>
     <li>手番の終わりに，盤・脇・手札のタイルは捨て山へ．袋が空になったら捨て山を袋に戻します</li>
     <li>★お気に入りは山から2枚だけ並びます．取得したら自分の前に置き，効果がずっと続きます（袋に入らない）．額のマスで額${FLUSH_COST}を払うと，並びを流して次の2枚を並べられます</li>
+    <li>4人で遊ぶときは，後手の初手のおまけがあります：3番手は額 +1，4番手は額 +2（最初の手番で額のマスに止まったときだけ）</li>
     <li>タイルが0枚になったら達成．そのラウンドの最後まで遊び，排除した枚数が多い人の勝ち（同じならお気に入りのコストの合計）</li>
     <li>v0.8 との違い：決心チップ・目標・福袋・運試し・動かないタイル・置いたマスの効果はありません</li>
   </ul>`;
@@ -308,7 +309,8 @@ function hereHTML(p: Player): string {
   const fx = hereFx(p);
   const onOwn = p.placed.some(c => samePos(c.pos, p.pos));
   const add = fx.kind === 'buy' ? asideSum(p, 'buy') : fx.kind === 'remove' ? asideSum(p, 'rem') : 0;
-  const src = onOwn ? '自分のタイルの上' : p.pos.x === 0 && p.pos.y === 0 ? 'START' : `盤の印刷${add ? `＋脇 ${add}` : ''}`;
+  const first = fx.kind === 'buy' ? p.firstBonus : 0;
+  const src = onOwn ? '自分のタイルの上' : p.pos.x === 0 && p.pos.y === 0 ? 'START' : `盤の印刷${add ? `＋脇 ${add}` : ''}${first ? `＋初手のおまけ ${first}` : ''}`;
   const extra = asideCount(p, 'hes') ? '決心あり' : '';
   return `<div class="herebox ${fx.kind}"><span class="hl">${st.turn === 'resolve' ? '止まったマス' : 'いま止めると'}</span>
     <span class="hv">${fxWord(fx)}</span><span class="hs">${colLabel(p.pos.x)}・${rowLabel(p.pos.y)}／${src}${extra ? `／${extra}` : ''}</span></div>`;
@@ -437,7 +439,7 @@ function render() {
   <div class="seatsbar">${st.players.map((q, i) => `<div class="seat ${i === st.current && st.phase === 'play' ? 'now' : ''} ${i === me ? 'you' : ''}" data-seat="${i}">
       <span class="dot p${i}"></span><b>${esc(q.name)}</b>${i === me ? '<em>あなた</em>' : ''}${q.finished ? ' ✓' : ''}${st.winners.includes(i) ? ' 🏆' : ''}
       <small class="tn">${turnsText(st, i)}</small>
-      <small>${wn('持ち物', '持')}${ownedTiles(q).length}・${wn('排除', '除')}${q.removed}${q.perms.length ? `・★${wn(q.perms.map(k => TILES[k].name).join('・'), String(q.perms.length))}` : ''}</small></div>`).join('')}</div>
+      <small>${q.firstBonus ? `<span class="cb" title="後手の初手のおまけ：最初の手番だけ，止まった額のマスの額 +${q.firstBonus}">初手 額+${q.firstBonus}</span>・` : ''}${wn('持ち物', '持')}${ownedTiles(q).length}・${wn('排除', '除')}${q.removed}${q.perms.length ? `・★${wn(q.perms.map(k => TILES[k].name).join('・'), String(q.perms.length))}` : ''}</small></div>`).join('')}</div>
   <main class="game ${mine ? 'myturn' : ''} ${acting ? 'acting' : ''} ${sheet ? 'sheeting' : ''} ${st.phase === 'over' ? 'over' : ''}" style="--chrome:${chromePx(st)}px">
     <section class="left">
       <div class="who"><span class="dot p${st.current}"></span>${st.phase === 'over' ? '最後の盤' : mine ? 'あなたの盤' : `${esc(p.name)}の盤`}　<span class="bagline">袋 <b>${p.bag.length}</b>　捨て山 <b>${p.discard.length}</b>　盤 <b>${p.placed.length}</b>　脇 <b>${p.aside.length}</b>　手札 <b>${p.hand.length}</b></span></div>

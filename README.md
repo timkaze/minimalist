@@ -7,6 +7,7 @@
 > - 数値の調整：`npx tsx training/v09-evolve.ts 名前 50 42 60`（自己対戦で，片付け終わるまでの手番が短くなるように調整する．結果は `training/v09-runs/名前/params.json`．`INIT=…/params.json SIGMA=0.2` で続きから）
 > - 統計：`npx tsx training/v09-metrics.ts 名前 2000`（長さ・席ごとの勝率・タイルごとの採用と裏で使った割合・買わないと決めた側の勝率．結果は `training/v09-runs/名前/metrics.md`）
 > - 「もし持っていたら」の測定：`npx tsx training/v09-whatif.ts 名前 700`（対戦の途中の持ち物に，タイルやお気に入りをただで1つ（または2つ）足した場合と足さない場合を，それぞれ片付け終わるまで打って比べる．ボットの買い方を通さずにタイルの強さと，組み合わせの上乗せが分かる．結果は `…/whatif.md`）
+> - 後手の初手のおまけの付け方を比べる：`npx tsx training/v09-seats.ts 4 1600 '[]' '[0,0,1,2]'`（席ごとの勝率）
 > - 対戦の土台は `training/v09-arena.ts`（1試合を記録つきで回す．並列数は環境変数 `JOBS`）
 > ルールは Obsidian の `ミニマリスト_オーバーレイ版_ルール原本_v0.9_下書き.md`．公開先は https://minimalist-online-v09.garireonetk.workers.dev （push で自動デプロイ）．
 >

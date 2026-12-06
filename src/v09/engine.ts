@@ -15,6 +15,8 @@ export const FAV_DISPLAY = 2;
 export const KEEP_MAX = 2;
 /** 並びを流すのに払う額 */
 export const FLUSH_COST = 1;
+/** 後手の初手のおまけを付けるか（newGame の opts.seatBonus で試合ごとに変えられる） */
+export const SEAT_BONUS = true;
 
 // ---- 盤 ----
 
@@ -85,6 +87,8 @@ export interface Player {
   drew: boolean;
   /** この手番に並びを流すのに使った額 */
   flushSpent: number;
+  /** 後手の初手のおまけ：最初の手番だけ，止まった額のマスの額に足す（最初の手番の終わりに0になる） */
+  firstBonus: number;
 }
 
 export interface State {
@@ -125,7 +129,15 @@ export type Action =
 
 export class RuleError extends Error {}
 
-export function newGame(setup: { name: string; isBot?: boolean; botType?: string }[], seed: number): State {
+/**
+ * 後手の初手のおまけ：4人戦の3番手は額 +1，4番手は額 +2（最初の手番だけ）．
+ * ボット同士の4人戦で，席ごとの勝率が 27.0 / 28.1 / 24.1 / 20.8 → 23.1 / 24.0 / 25.4 / 27.5 になった（1600試合）．
+ * ほかの人数は，まだ良い付け方が見つかっていないので付けない（+1 はほとんど効かず，+3 は効きすぎた）
+ */
+export const seatBonusOf = (seat: number, n: number) => (n === 4 ? [0, 0, 1, 2][seat] ?? 0 : 0);
+
+/** opts.seatBonus：true／false で既定の付け方のあり・なし．数の並びなら，席ごとのおまけをそのまま指定（比べるため） */
+export function newGame(setup: { name: string; isBot?: boolean; botType?: string }[], seed: number, opts: { seatBonus?: boolean | number[] } = {}): State {
   const s: State = { players: [], market: {}, favShown: [], favQueue: [], current: 0, round: 1, phase: 'play', turn: 'move', winners: [], log: [], rng: seed, nextId: 1 };
   for (const k of MARKET_TILES) s.market[k] = Math.max(2, setup.length);
   const favs = [...FAVS];
@@ -135,7 +147,7 @@ export function newGame(setup: { name: string; isBot?: boolean; botType?: string
   for (const p of setup) {
     const bag: Tile[] = [];
     for (const [k, n] of STARTING_BAG) for (let i = 0; i < n; i++) bag.push({ id: s.nextId++, kind: k });
-    s.players.push({ name: p.name, isBot: !!p.isBot, botType: p.botType, bag, discard: [], placed: [], aside: [], hand: [], pending: null, reveal: [], pos: { x: 0, y: 0 }, perms: [], removed: 0, gone: [], bought: 0, finished: false, drew: false, flushSpent: 0 });
+    s.players.push({ name: p.name, isBot: !!p.isBot, botType: p.botType, bag, discard: [], placed: [], aside: [], hand: [], pending: null, reveal: [], pos: { x: 0, y: 0 }, perms: [], removed: 0, gone: [], bought: 0, finished: false, drew: false, flushSpent: 0, firstBonus: Array.isArray(opts.seatBonus) ? opts.seatBonus[s.players.length] ?? 0 : (opts.seatBonus ?? SEAT_BONUS) ? seatBonusOf(s.players.length, setup.length) : 0 });
   }
   s.log.push('ゲーム開始');
   return s;
@@ -159,7 +171,7 @@ export function fxAt(p: Player, pos: Pos): Fx {
   if (p.placed.some(c => samePos(c.pos, pos))) return NO_FX;
   const fx = printedFx(pos);
   if (fx.kind === 'none') return fx;
-  const add = asideSum(p, fx.kind === 'buy' ? 'buy' : 'rem');
+  const add = fx.kind === 'buy' ? asideSum(p, 'buy') + p.firstBonus : asideSum(p, 'rem');
   return add ? { kind: fx.kind, amount: fx.amount + add } : fx;
 }
 export const hereFx = (p: Player): Fx => fxAt(p, p.pos);
@@ -415,6 +427,7 @@ function endTurn(s: State, p: Player, keep: number[]): void {
   p.placed = [];
   p.pos = { x: 0, y: 0 };
   p.drew = false;
+  p.firstBonus = 0;
   p.flushSpent = 0;
   if (ownedTiles(p).length === 0 && !p.finished) {
     p.finished = true;

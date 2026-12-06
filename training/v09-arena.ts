@@ -59,6 +59,8 @@ export interface GameOpts {
   /** 席ごとの「取得しない種類」（強さの検査用） */
   ban?: (Kind[] | undefined)[];
   eps?: number;
+  /** 後手の初手のおまけ（省いたらルールの既定．数の並びなら席ごとの値） */
+  seatBonus?: boolean | number[];
 }
 
 const yardstick = makeEvaluator();
@@ -66,7 +68,7 @@ const evCache = new Map<string, Evaluator>();
 const evOf = (p: Params) => { const k = JSON.stringify(p); let e = evCache.get(k); if (!e) evCache.set(k, e = makeEvaluator(p)); return e; };
 
 export function playGame(o: GameOpts): GRec {
-  const s: State = newGame(Array.from({ length: o.n }, (_, i) => ({ name: `B${i}`, isBot: true })), o.seed);
+  const s: State = newGame(Array.from({ length: o.n }, (_, i) => ({ name: `B${i}`, isBot: true })), o.seed, o.seatBonus === undefined ? {} : { seatBonus: o.seatBonus });
   s.playOut = !!o.playOut;
   const cap = o.cap ?? 60;
   const evs = Array.from({ length: o.n }, (_, i) => evOf(o.params[i % o.params.length]));
