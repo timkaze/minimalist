@@ -13,5 +13,6 @@ const ev = makeEvaluator(tuned as Params);
 
 /** plies：「引く」を何枚ぶん先まで読むか（2 = 3枚先まで．1 より片付け終わるまでが1割ほど短い） */
 export function chooseAction(s: State, plies = 2): Action {
-  return chooseSearch(s, { ev, plies });
+  // 定位置は「持つと片付けが 1.8 手番遅くなる」と測れたので買わない（式は「持って遅くなる」を表せないため，ここで外す）
+  return chooseSearch(s, { ev, plies, ban: ['HOME'] });
 }

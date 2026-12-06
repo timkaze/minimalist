@@ -6,7 +6,7 @@ import './ui.css';
 import { ARROW, Dir, FAVS, KIND_ORDER, Kind, MARKET_TILES, STARTING_BAG, TILES, dirsText } from './tiles';
 import { MAX_SEATS, RoomInfo, ServerMsg } from './protocol';
 import {
-  Action, FLUSH_COST, Fx, KEEP_MAX, Player, Pos, State, Tile, X_MAX, X_MIN, Y_MAX, Y_MIN, applyAction, asideCount, asideSum, canBuyAt, canDraw, canDropAt,
+  Action, FLUSH_COST, Fx, Player, Pos, State, Tile, X_MAX, X_MIN, Y_MAX, Y_MIN, applyAction, asideCount, asideSum, canBuyAt, canDraw, canDropAt,
   discardLimit, favCost, freeDiscards, fxAt, hereFx, inBoard, isSpecial, mustDraw, newGame, ownedTiles, printedFx, removeLoad, samePos, step,
 } from './engine';
 import { BOT_LABELS, DEFAULT_BOT, chooseAction } from './bot';
@@ -22,8 +22,8 @@ const store = {
 let s: State | null = null;
 let me = 0;
 let timer = 0;
-const sel = { buy: [] as Kind[], remove: new Set<number>(), keep: new Set<number>() };
-const clearSel = () => { sel.buy = []; sel.remove.clear(); sel.keep.clear(); };
+const sel = { buy: [] as Kind[], remove: new Set<number>() };
+const clearSel = () => { sel.buy = []; sel.remove.clear(); };
 let localBots = 2;
 const localSetup = (name: string) => [{ name }, ...Array.from({ length: localBots }, (_, i) => ({ name: `${BOT_LABELS[DEFAULT_BOT]}${i + 1}`, isBot: true, botType: DEFAULT_BOT }))];
 
@@ -144,9 +144,9 @@ function rulesHTML() {
     <li><b>ためらい</b>を置いたら，出た先で必ず止まります．<b>決心</b>を裏で脇に置いてあれば，1枚だけ止まらずに通り抜けられます</li>
     <li>排除の条件「理n」：理性n以上の列で止まらないと排除できません（ためらい・ガラクタは理1）</li>
     <li>一番下の行の量のマスでは，捨て山からも1枚排除できます（重さは数えない．条件はかかる）．★大容量ゴミ袋があれば，量のマスならどこでも，捨て山のタイルを盤のタイルと同じように排除できます（重さは数える）</li>
-    <li><b>手札</b>：「寄り道」などで持ったタイルは，手番中いつでも出せます．残った手札は手番の終わりに捨て山へ</li>
+    <li><b>手札</b>：「寄り道」「冷静」の裏や★とっておきで持ったタイルは，手番中いつでも出せます．残った手札は手番の終わりに捨て山へ</li>
     <li>手番の終わりに，盤・脇・手札のタイルは捨て山へ．袋が空になったら捨て山を袋に戻します</li>
-    <li>★お気に入りは山から2枚だけ並びます．取得したら自分の前に置き，効果がずっと続きます（袋に入らない）．額のマスで額${FLUSH_COST}を払うと，並びを流して次の2枚を並べられます</li>
+    <li>★お気に入りは，はじめから全部並んでいます（各1枚．先に取った人のもの）．取得したら自分の前に置き，効果がずっと続きます（袋に入らない）</li>
     <li>4人で遊ぶときは，後手の初手のおまけがあります：3番手は額 +1，4番手は額 +2（最初の手番で額のマスに止まったときだけ）</li>
     <li>タイルが0枚になったら達成．そのラウンドの最後まで遊び，排除した枚数が多い人の勝ち（同じならお気に入りのコストの合計）</li>
     <li>v0.8 との違い：決心チップ・目標・福袋・運試し・動かないタイル・置いたマスの効果はありません</li>
@@ -298,7 +298,7 @@ function trayHTML(p: Player, mine: boolean): string {
   const st = s!;
   const canPlay = mine && st.turn === 'move';
   const aside = p.aside.map(c => tileHTML(c.kind, { side: 'back', cls: 'chip' })).join('') || '<span class="muted">なし</span>';
-  const hand = p.hand.map(c => tileHTML(c.kind, { cls: `chip ${c.fresh ? 'fresh' : ''}`, attr: canPlay ? `data-play="${c.id}"` : '' })).join('') || '<span class="muted">なし</span>';
+  const hand = p.hand.map(c => tileHTML(c.kind, { cls: 'chip', attr: canPlay ? `data-play="${c.id}"` : '' })).join('') || '<span class="muted">なし</span>';
   return `<div class="tray"><div class="trayrow"><span class="tl">脇<small>この手番は捨てられない</small></span><div class="chips">${aside}</div></div>
     <div class="trayrow ${canPlay && p.hand.length ? 'pickable' : ''}"><span class="tl">手札<small>${canPlay && p.hand.length ? 'タップで出す' : '手番中いつでも出せる'}</small></span><div class="chips">${hand}</div></div></div>`;
 }
@@ -326,7 +326,7 @@ function marketHTML(buying: boolean, x = 0, left = Infinity): string {
     const ctl = buying ? `<span class="pm"><button data-sub="${kind}" ${chosen ? '' : 'disabled'}>−</button><b>${chosen}</b><button data-add="${kind}" ${n - chosen <= 0 || !ok ? 'disabled' : ''}>＋</button></span>` : '';
     return `<div class="mk ${chosen ? 'on' : ''} ${n <= 0 ? 'out' : ''} ${buying && !ok && !chosen ? 'no' : ''}">${infoHTML(kind, `<div class="stock">${label}${ctl}</div>`)}</div>`;
   };
-  return `${st.favShown.map(k => row(k, 1, `並び（山 ${st.favQueue.length}枚）`)).join('')}${MARKET_TILES.map(k => row(k, st.market[k] ?? 0, `残り${st.market[k] ?? 0}`)).join('')}`;
+  return `${st.favShown.map(k => row(k, 1, st.favQueue.length ? `並び（山 ${st.favQueue.length}枚）` : '残り1')).join('')}${MARKET_TILES.map(k => row(k, st.market[k] ?? 0, `残り${st.market[k] ?? 0}`)).join('')}`;
 }
 
 /** 向きの選択：十字キーの並び */
@@ -381,7 +381,7 @@ function seatTipHTML(i: number): string {
 }
 
 function tipFor(target: Element): { key: string; html: string } | null {
-  if (target.closest('button, a, input, select, summary, [data-dir], [data-rm], [data-play], [data-dig], [data-pick], [data-letgo], [data-keep], .tip')) return null;
+  if (target.closest('button, a, input, select, summary, [data-dir], [data-rm], [data-play], [data-dig], [data-pick], [data-letgo], .tip')) return null;
   const tile = target.closest<HTMLElement>('.tile[data-k]');
   if (tile) {
     const kind = tile.dataset.k as Kind;
@@ -422,8 +422,6 @@ function render() {
   if (scene !== lastScene) {
     sheetMin = false;
     clearSel();
-    // とっておき：持ち越す手札は，はじめから上限まで選んでおく
-    if (mine && st.turn === 'resolve' && p.perms.includes('KEEP')) p.hand.filter(c => !c.fresh).slice(0, KEEP_MAX).forEach(c => sel.keep.add(c.id));
   }
   const KEEP = ['.panel', '.panel .market'];
   const kept = scene === lastScene ? KEEP.map(q => app.querySelector(q)?.scrollTop ?? 0) : [];
@@ -487,9 +485,9 @@ function controlsHTML(): string {
   const here = hereFx(p);
   switch (st.turn) {
     case 'dig':
-      return `<p>★<b>掘り出し物</b>：捨て山から1枚を選んで手札に入れられます</p>
+      return `<p>★<b>掘り出し物</b>：捨て山から1枚を選んで袋に戻せます</p>
         <div class="chips pickable">${p.discard.map(c => tileHTML(c.kind, { attr: `data-dig="${c.id}"` })).join('')}</div>
-        <button id="digSkip" class="big">入れない</button>`;
+        <button id="digSkip" class="big">戻さない</button>`;
     case 'move': {
       const can = canDraw(p), must = mustDraw(p);
       return `<p class="msg hint">${must ? '少なくとも1枚は袋から引きます' : `止めると<b>${fxWord(here)}</b>`}${p.hand.length ? '　手札は盤の下からタップで出せます' : ''}</p>
@@ -513,17 +511,13 @@ function controlsHTML(): string {
         <button id="letgoSkip" class="big">排除しない</button>`;
     }
     case 'resolve': {
-      const keepable = p.perms.includes('KEEP') ? p.hand.filter(c => !c.fresh) : [];
-      const keep = keepable.length ? `<p>★とっておき：持ち越す手札（${KEEP_MAX}枚まで）　<span class="meter ${sel.keep.size > KEEP_MAX ? 'over' : ''}">${sel.keep.size} / ${KEEP_MAX}</span></p>
-        <div class="chips pickable">${keepable.map(c => tileHTML(c.kind, { attr: `data-keep="${c.id}"`, cls: sel.keep.has(c.id) ? 'on' : '' })).join('')}</div>` : '';
-      const keepBad = sel.keep.size > KEEP_MAX;
       if (here.kind === 'buy') {
         const total = sel.buy.reduce((n, k) => n + (TILES[k].cost ?? 0), 0) + p.flushSpent;
         const canFlush = st.favQueue.length > 0 && total + FLUSH_COST <= here.amount;
         return `<p><b class="cb">額 ${here.amount}</b>：取得するタイルを選んでください（袋に入ります）　<span class="meter ${total > here.amount ? 'over' : ''}">使用 ${total} / ${here.amount}${p.flushSpent ? `（流す ${p.flushSpent}）` : ''}</span></p>
-          <p class="flushbox">★お気に入りの並びを流す（2枚とも山の底へ，次の2枚を並べる）：<button id="flush" ${canFlush ? '' : 'disabled'}>額${FLUSH_COST}で流す</button></p>
-          <div class="market buying">${marketHTML(true, p.pos.x, here.amount - total)}</div>${keep}
-          <button id="resolve" class="primary big" ${total > here.amount || keepBad ? 'disabled' : ''}>${sel.buy.length ? '取得して手番を終える' : '何も取らずに手番を終える'}</button>`;
+          ${st.favQueue.length ? `<p class="flushbox">★お気に入りの並びを流す（並んだものを山の底へ，次を並べる）：<button id="flush" ${canFlush ? '' : 'disabled'}>額${FLUSH_COST}で流す</button></p>` : ''}
+          <div class="market buying">${marketHTML(true, p.pos.x, here.amount - total)}</div>
+          <button id="resolve" class="primary big" ${total > here.amount ? 'disabled' : ''}>${sel.buy.length ? '取得して手番を終える' : '何も取らずに手番を終える'}</button>`;
       }
       if (here.kind === 'remove') {
         const boardSel = p.placed.filter(c => sel.remove.has(c.id));
@@ -535,10 +529,10 @@ function controlsHTML(): string {
         return `<p><b class="cr">量 ${here.amount}</b>：この手番に盤へ置いたタイルから排除するものを選んでください　<span class="meter ${load > here.amount ? 'over' : ''}">重さ ${load} / ${here.amount}</span></p>
           <div class="chips pickable">${p.placed.map(pick).join('') || '<span class="muted">盤に置いたタイルがありません</span>'}</div>
           ${p.aside.length ? `<p class="muted">脇のタイル（${p.aside.map(c => TILES[c.kind].name).join('・')}）は，この手番には排除できません</p>` : ''}
-          ${dn ? `<p>${discText}</p><div class="chips pickable">${p.discard.map(pick).join('') || '<span class="muted">捨て山は空です</span>'}</div>` : ''}${keep}
-          <button id="resolve" class="primary big" ${load > here.amount || discSel.length > dn || keepBad ? 'disabled' : ''}>${sel.remove.size ? `${sel.remove.size}枚排除して手番を終える` : '何も捨てずに手番を終える'}</button>`;
+          ${dn ? `<p>${discText}</p><div class="chips pickable">${p.discard.map(pick).join('') || '<span class="muted">捨て山は空です</span>'}</div>` : ''}
+          <button id="resolve" class="primary big" ${load > here.amount || discSel.length > dn ? 'disabled' : ''}>${sel.remove.size ? `${sel.remove.size}枚排除して手番を終える` : '何も捨てずに手番を終える'}</button>`;
       }
-      return `<p>効果のないマスで止まりました${p.placed.some(c => samePos(c.pos, p.pos)) ? '（自分のタイルの上）' : ''}</p>${keep}<button id="resolve" class="primary big" ${keepBad ? 'disabled' : ''}>手番を終える</button>`;
+      return `<p>効果のないマスで止まりました${p.placed.some(c => samePos(c.pos, p.pos)) ? '（自分のタイルの上）' : ''}</p><button id="resolve" class="primary big" >手番を終える</button>`;
     }
   }
 }
@@ -578,8 +572,7 @@ function bindControls() {
   each('[data-sub]', b => { const i = sel.buy.lastIndexOf(b.dataset.sub as Kind); if (i >= 0) sel.buy.splice(i, 1); render(); });
   const toggle = (set: Set<number>, id: number) => { if (set.has(id)) set.delete(id); else set.add(id); render(); };
   each('[data-rm]', el => toggle(sel.remove, +el.dataset.rm!));
-  each('[data-keep]', el => toggle(sel.keep, +el.dataset.keep!));
-  q('#resolve')?.addEventListener('click', () => act({ type: 'resolve', buy: [...sel.buy], remove: [...sel.remove], keep: [...sel.keep] }));
+  q('#resolve')?.addEventListener('click', () => act({ type: 'resolve', buy: [...sel.buy], remove: [...sel.remove] }));
 }
 
 function botStep() {

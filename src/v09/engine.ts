@@ -9,10 +9,12 @@ import { nextRandom, shuffle } from '../engine/rng';
 
 export const X_MIN = -3, X_MAX = 3, Y_MAX = 3, Y_MIN = -4;
 export const MAX_ROUNDS = 60;
-/** 並べるお気に入りの数 */
+/** 並べるお気に入りの数（FAV_ALL が false のとき．山から並べる前の決まり） */
 export const FAV_DISPLAY = 2;
-/** とっておきで持ち越せる手札の数（仮） */
-export const KEEP_MAX = 2;
+/** お気に入りをはじめから全部並べる（各1枚の取り合い） */
+export const FAV_ALL = true;
+/** 試すための切り替え（検証のスクリプトが書き換える）．kodawari：こだわりが足す相手（both＝額と量／buy＝額だけ／remove＝量だけ） */
+export const TRY: { kodawari: 'both' | 'buy' | 'remove' } = { kodawari: 'both' };
 /** 並びを流すのに払う額 */
 export const FLUSH_COST = 1;
 /** 後手の初手のおまけを付けるか（newGame の opts.seatBonus で試合ごとに変えられる） */
@@ -50,8 +52,7 @@ export function printedFx(pos: Pos): Fx {
 
 export interface Tile { id: number; kind: Kind }
 export interface Placed extends Tile { pos: Pos }
-/** fresh：すぐ使うで取得した手番のあいだの印（その手番の終わりには捨てない） */
-export interface HandTile extends Tile { fresh?: boolean }
+export type HandTile = Tile;
 
 /**
  * 手番の場面
@@ -126,8 +127,7 @@ export type Action =
   | { type: 'letgo'; id: number | null }
   | { type: 'stop' }
   | { type: 'flush' }
-  /** keep：とっておきで持ち越す手札 */
-  | { type: 'resolve'; buy: Kind[]; remove: number[]; keep?: number[] };
+  | { type: 'resolve'; buy: Kind[]; remove: number[] };
 
 export class RuleError extends Error {}
 
@@ -140,14 +140,14 @@ export const seatBonusOf = (seat: number, n: number) => (n === 4 ? [0, 0, 1, 2][
 
 /**
  * opts.seatBonus：true／false で既定の付け方のあり・なし．数の並びなら，席ごとのおまけをそのまま指定（比べるため）
- * opts.favAll：お気に入りを山にせず，はじめから全部並べる（試すルール）．opts.favCopies：お気に入りの在庫（既定は各1枚）
+ * opts.favAll：お気に入りを山にせず，はじめから全部並べる（省いたら FAV_ALL）．opts.favCopies：お気に入りの在庫（既定は各1枚）
  */
 export function newGame(setup: { name: string; isBot?: boolean; botType?: string }[], seed: number, opts: { seatBonus?: boolean | number[]; favAll?: boolean; favCopies?: number } = {}): State {
   const s: State = { players: [], market: {}, favShown: [], favQueue: [], current: 0, round: 1, phase: 'play', turn: 'move', winners: [], log: [], rng: seed, nextId: 1 };
   for (const k of MARKET_TILES) s.market[k] = Math.max(2, setup.length);
   const favs = [...FAVS];
   shuffle(favs, s);
-  const shown = opts.favAll ? favs.length : FAV_DISPLAY;
+  const shown = (opts.favAll ?? FAV_ALL) ? favs.length : FAV_DISPLAY;
   s.favShown = favs.slice(0, shown);
   s.favQueue = favs.slice(shown);
   if (opts.favCopies && opts.favCopies > 1) s.favLeft = Object.fromEntries(favs.map(k => [k, opts.favCopies!]));
@@ -178,7 +178,7 @@ export function fxAt(p: Player, pos: Pos): Fx {
   if (p.placed.some(c => samePos(c.pos, pos))) return NO_FX;
   const fx = printedFx(pos);
   if (fx.kind === 'none') return fx;
-  const add = fx.kind === 'buy' ? asideSum(p, 'buy') + p.firstBonus : asideSum(p, 'rem');
+  const add = (fx.kind === 'buy' ? asideSum(p, 'buy') + p.firstBonus : asideSum(p, 'rem')) + (p.perms.includes('KODAWARI') && (TRY.kodawari === 'both' || TRY.kodawari === fx.kind) ? 1 : 0);
   return add ? { kind: fx.kind, amount: fx.amount + add } : fx;
 }
 export const hereFx = (p: Player): Fx => fxAt(p, p.pos);
@@ -277,10 +277,11 @@ export function applyAction(s: State, seat: number, a: Action): void {
         const i = p.discard.findIndex(c => c.id === a.id);
         if (i < 0) throw new RuleError('捨て山にないタイルです');
         const c = p.discard.splice(i, 1)[0];
-        p.hand.push(c);
-        s.log.push(`${p.name}：掘り出し物で「${TILES[c.kind].name}」を手札へ`);
+        p.bag.push(c);
+        s.log.push(`${p.name}：掘り出し物で「${TILES[c.kind].name}」を袋へ戻した`);
       }
       s.turn = 'move';
+      keepDraw(s, p);
       return;
     }
     case 'draw': {
@@ -383,16 +384,8 @@ function resolve(s: State, p: Player, a: { buy: Kind[]; remove: number[]; keep?:
     if (fromDiscard.length > discardLimit(p, fx)) throw new RuleError('捨て山から排除できる枚数を超えています');
     if (removeLoad(fromBoard, fromDiscard, freeDiscards(p, fx)) > fx.amount) throw new RuleError(`重さの合計が量${fx.amount}を超えています`);
   }
-  // 持ち越す手札
-  const keep = [...new Set(a.keep ?? [])];
-  if (keep.length) {
-    if (!p.perms.includes('KEEP')) throw new RuleError('とっておきを持っていません');
-    if (keep.length > KEEP_MAX) throw new RuleError(`持ち越せる手札は${KEEP_MAX}枚までです`);
-    if (keep.some(id => !p.hand.some(c => c.id === id))) throw new RuleError('手札にないタイルです');
-  }
 
   const parts = [`${p.name}：${fx.kind === 'buy' ? `額${fx.amount}` : fx.kind === 'remove' ? `量${fx.amount}` : '効果なし'}で止まった`];
-  const quick = p.perms.includes('QUICK');
   for (const k of a.buy) {
     if (isPerm(k)) {
       p.perms.push(k);
@@ -403,12 +396,11 @@ function resolve(s: State, p: Player, a: { buy: Kind[]; remove: number[]; keep?:
       }
     } else {
       s.market[k]!--;
-      const c: HandTile = { id: s.nextId++, kind: k };
-      if (quick) p.hand.push({ ...c, fresh: true }); else p.bag.push(c);
+      p.bag.push({ id: s.nextId++, kind: k });
     }
     p.bought++;
   }
-  if (a.buy.length) parts.push(`取得 ${a.buy.map(k => TILES[k].name).join('・')}${quick && a.buy.some(k => !isPerm(k)) ? '（手札へ）' : ''}`);
+  if (a.buy.length) parts.push(`取得 ${a.buy.map(k => TILES[k].name).join('・')}`);
   if (ids.length) {
     const gone = new Set(ids);
     p.gone.push(...[...fromBoard, ...fromDiscard].map(c => ({ id: c.id, kind: c.kind })));
@@ -418,21 +410,16 @@ function resolve(s: State, p: Player, a: { buy: Kind[]; remove: number[]; keep?:
     parts.push(`${ids.length}枚排除（${[...fromBoard, ...fromDiscard].map(c => TILES[c.kind].name).join('・')}）`);
   }
   s.log.push(parts.join(' / '));
-  endTurn(s, p, keep);
+  endTurn(s, p);
 }
 
-function endTurn(s: State, p: Player, keep: number[]): void {
+function endTurn(s: State, p: Player): void {
   // 脇のタイル：捨て山へ（定位置があれば袋へ）
   (p.perms.includes('HOME') ? p.bag : p.discard).push(...p.aside);
   p.aside = [];
-  // 手札：捨て山へ．すぐ使うで取得したばかりのタイルと，とっておきで持ち越すタイルは残る
-  const stay: HandTile[] = [];
-  for (const c of p.hand) {
-    if (c.fresh) stay.push({ id: c.id, kind: c.kind });
-    else if (keep.includes(c.id)) stay.push(c);
-    else p.discard.push({ id: c.id, kind: c.kind });
-  }
-  p.hand = stay;
+  // 残った手札は捨て山へ
+  p.discard.push(...p.hand);
+  p.hand = [];
   p.discard.push(...p.placed.map(c => ({ id: c.id, kind: c.kind })));
   p.placed = [];
   p.pos = { x: 0, y: 0 };
@@ -467,6 +454,15 @@ function endTurn(s: State, p: Player, keep: number[]): void {
     } else s.current++;
     if (!(s.playOut && s.players[s.current].finished)) break;
   }
+  // 手番の初め：掘り出し物（捨て山から1枚を袋へ戻すか選ぶ）→ とっておき（袋から1枚引いて手札へ）
   const q = s.players[s.current];
-  s.turn = q.perms.includes('DIG') && q.discard.length ? 'dig' : 'move';
+  if (q.perms.includes('DIG') && q.discard.length) s.turn = 'dig';
+  else { s.turn = 'move'; keepDraw(s, q); }
+}
+
+/** とっておき：手番の初めに，袋から1枚引いて手札に持つ */
+function keepDraw(s: State, p: Player): void {
+  if (!p.perms.includes('KEEP')) return;
+  const c = takeFromBag(s, p);
+  if (c) p.hand.push(c);
 }

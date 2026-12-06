@@ -25,8 +25,8 @@ describe('v0.9 準備と盤', () => {
   it('初期の袋は7枚，決心チップも目標も無い', () => {
     const s = game(3);
     for (const p of s.players) expect(p.bag.map(c => c.kind).sort()).toEqual(['DOUBT', 'HES', 'HES', 'HES', 'JUNK', 'WANT', 'WANT']);
-    expect(s.favShown.length).toBe(2);
-    expect(s.favQueue.length).toBe(3);
+    expect(s.favShown.length).toBe(5); // はじめから全部並ぶ
+    expect(s.favQueue.length).toBe(0);
     expect(s.market.DOWN).toBe(3);
     expect(Object.keys(s.market)).not.toContain('DRAG');
     expect(Object.keys(s.market).length).toBe(12);
@@ -188,38 +188,36 @@ describe('v0.9 新しいタイル', () => {
 });
 
 describe('v0.9 お気に入り', () => {
-  it('とっておき：手札を2枚まで持ち越す', () => {
+  it('とっておき：手番の初めに袋から1枚引いて手札に持つ．置かなければ手番の終わりに捨て山へ', () => {
+    const s = game(2);
+    const q = s.players[1];
+    q.perms.push('KEEP');
+    draw(s, 'WANT'); act(s, { type: 'stop' }); act(s, { type: 'resolve', buy: [], remove: [] });
+    expect(q.hand.length).toBe(1);
+    expect(q.bag.length).toBe(6);
+    const kept = q.hand[0];
+    draw(s, 'JUNK'); act(s, { type: 'stop' }); act(s, { type: 'resolve', buy: [], remove: [] });
+    expect(q.hand.length).toBe(0);
+    expect(q.discard.some(c => c.id === kept.id)).toBe(true);
+  });
+  it('こだわり：止まったマスの額・量 +1（効果なしのマスには足さない）', () => {
     const s = game();
     const p = me(s);
-    p.perms.push('KEEP');
-    p.hand.push(...tiles('HES', 'DOWN', 'WANT'));
-    draw(s, 'JUNK');
-    act(s, { type: 'stop' });
-    expect(() => act(s, { type: 'resolve', buy: [], remove: [], keep: p.hand.map(c => c.id) })).toThrow();
-    act(s, { type: 'resolve', buy: [], remove: [], keep: [p.hand[0].id, p.hand[1].id] });
-    expect(p.hand.map(c => c.kind)).toEqual(['HES', 'DOWN']);
+    p.perms.push('KODAWARI');
+    expect(fxAt(p, { x: 1, y: 0 })).toEqual({ kind: 'buy', amount: 3 });
+    expect(fxAt(p, { x: 0, y: -1 })).toEqual({ kind: 'remove', amount: 2 });
+    expect(fxAt(p, { x: 2, y: -1 })).toEqual({ kind: 'remove', amount: 1 });
+    expect(fxAt(p, { x: 0, y: 0 }).kind).toBe('none');
   });
-  it('すぐ使う：取得したタイルは手札に入り，次の手番の終わりまで持てる', () => {
-    const s = game();
-    const p = me(s);
-    p.perms.push('QUICK');
-    draw(s, 'JUNK');
-    act(s, { type: 'stop' });
-    act(s, { type: 'resolve', buy: ['DOWN'], remove: [] });
-    expect(p.hand.map(c => c.kind)).toEqual(['DOWN']);
-    // 相手の手番
-    draw(s, 'WANT'); act(s, { type: 'stop' }); act(s, { type: 'resolve', buy: [], remove: [] });
-    draw(s, 'WANT'); act(s, { type: 'stop' }); act(s, { type: 'resolve', buy: [], remove: [] });
-    expect(p.hand.length).toBe(0);
-  });
-  it('掘り出し物：手番の初めに捨て山から1枚を手札へ', () => {
+  it('掘り出し物：手番の初めに捨て山から1枚を袋へ戻せる', () => {
     const s = game(2);
     s.players[1].perms.push('DIG');
     s.players[1].discard.push(...tiles('DOWN'));
     draw(s, 'WANT'); act(s, { type: 'stop' }); act(s, { type: 'resolve', buy: [], remove: [] });
     expect(s.turn).toBe('dig');
     act(s, { type: 'dig', id: s.players[1].discard[0].id });
-    expect(s.players[1].hand.map(c => c.kind)).toEqual(['DOWN']);
+    expect(s.players[1].bag.some(c => c.kind === 'DOWN')).toBe(true);
+    expect(s.players[1].hand.length).toBe(0);
     expect(s.turn).toBe('move');
   });
   it('定位置：脇のタイルは手番の終わりに袋へ戻る', () => {
@@ -259,8 +257,8 @@ describe('v0.9 お気に入り', () => {
     act(s, { type: 'resolve', buy: [], remove: d.map(c => c.id) }); // 欲しい（重さ2）は数えず，残り 1+1 = 量2
     expect(p.removed).toBe(3);
   });
-  it('並びを流す：額1で2枚を山の底へ', () => {
-    const s = game();
+  it('並びを流す（山から2枚だけ並べる決まりのとき）：額1で2枚を山の底へ', () => {
+    const s = newGame([{ name: 'P1' }, { name: 'P2' }], 12345, { favAll: false });
     const before = [...s.favShown];
     draw(s, 'JUNK');
     act(s, { type: 'stop' });
@@ -303,13 +301,13 @@ describe('v0.9 ボットの先読み', () => {
     for (const seed of [11, 12, 13]) {
       const s = newGame([{ name: 'A', isBot: true }, { name: 'B', isBot: true }, { name: 'C', isBot: true }], seed);
       // お気に入りの効果も通るように，はじめから持たせる
-      s.players[0].perms.push('HOME', 'QUICK');
-      s.players[1].perms.push('KEEP', 'BAG');
+      s.players[0].perms.push('HOME', 'KODAWARI');
+      s.players[1].perms.push('KEEP', 'BAG', 'DIG');
       let guard = 0;
       while (s.phase === 'play' && s.round <= 25 && guard++ < 20000) {
         const seat = s.current, p = s.players[seat];
         const a = chooseAction(s, 0);
-        const want = a.type === 'resolve' ? zonesAfter(p, a.buy, new Set(a.remove), new Set(a.keep ?? [])) : null;
+        const want = a.type === 'resolve' ? zonesAfter(p, a.buy, new Set(a.remove)) : null;
         applyAction(s, seat, a);
         if (want) {
           expect(counts(p.bag)).toEqual(want.bag);

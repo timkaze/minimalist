@@ -12,7 +12,7 @@ export type Kind =
   | 'WANT' | 'DOUBT' | 'JUNK' | 'HES'                                   // 初期の袋（裏なし）
   | 'DOWN' | 'BREATH' | 'STRETCH' | 'FREE'                              // 裏なし（向きだけ）
   | 'RESOLVE' | 'TREAT' | 'DANSHARI' | 'CALM' | 'COMPARE' | 'MEMO' | 'LETGO' | 'DETOUR' // 両面
-  | 'KEEP' | 'QUICK' | 'DIG' | 'HOME' | 'BAG';                          // お気に入り（永続．袋に入らない）
+  | 'KEEP' | 'KODAWARI' | 'DIG' | 'HOME' | 'BAG';                          // お気に入り（永続．袋に入らない）
 
 /**
  * 裏（脇に置く）の効果
@@ -71,12 +71,14 @@ export const TILES: Record<Kind, TileDef> = {
   LETGO:   t('LETGO', '手放す', ['L'], 4, { back: back('letgo', '捨て山から排除', '捨て山から1枚を排除する．重さは数えない．排除の条件は今いる列で見る') }),
   DETOUR:  t('DETOUR', '寄り道', ['D'], 4, { back: back('detour', '2枚を手札に', '袋から2枚引いて手札に持つ．手札は手番中いつでも置ける') }),
   // ---- お気に入り：構築を伸ばす型だけ（単体では働かない／邪魔なタイルの性質を消さない） ----
-  KEEP:    t('KEEP', 'とっておき', [], 4, { perm: true, weight: 0, buyNeed: 1, note: '手番の終わりに，手札を捨て山へ送らず持ち越せる（2枚まで）' }),
-  QUICK:   t('QUICK', 'すぐ使う', [], 3, { perm: true, weight: 0, note: '取得したふつうのタイルを，袋ではなく手札に入れる（次の自分の手番の終わりまで持てる）' }),
-  DIG:     t('DIG', '掘り出し物', [], 5, { perm: true, weight: 0, buyNeed: 1, note: '手番の初めに，捨て山から1枚を選んで手札に入れる' }),
+  // 2026-12-06（2回目）：とっておき「手札を2枚まで持ち越す」→「手番の初めに1枚引いて手札に持つ」．すぐ使う → こだわり（コスト5）．
+  //   掘り出し物「捨て山から1枚を手札へ」→「袋へ戻す」（持つと 3.1 手番早く，飛び抜けて強かった）．大容量ゴミ袋 コスト4・衝動2 → コスト3・衝動1
+  KEEP:    t('KEEP', 'とっておき', [], 4, { perm: true, weight: 0, buyNeed: 1, note: '手番の初めに，袋から1枚引いて手札に持つ（手札は手番中いつでも置ける．置かなければ手番の終わりに捨て山へ）' }),
+  KODAWARI: t('KODAWARI', 'こだわり', [], 5, { perm: true, weight: 0, buyNeed: 1, note: '止まったマスの額・量 +1（効果なしのマスには足さない）' }),
+  DIG:     t('DIG', '掘り出し物', [], 5, { perm: true, weight: 0, buyNeed: 1, note: '手番の初めに，捨て山から1枚を選んで袋に戻せる' }),
   // 2026-12-06：定位置 コスト4→2（理性の列は額が最大3なので，4では買えなかった）
   HOME:    t('HOME', '定位置', [], 2, { perm: true, weight: 0, calmNeed: 1, note: '脇に置いたタイルは，手番の終わりに捨て山ではなく袋へ戻る' }),
-  BAG:     t('BAG', '大容量ゴミ袋', [], 4, { perm: true, weight: 0, buyNeed: 2, note: '量のマスで止まったら，盤に置いたタイルだけでなく，捨て山のタイルも排除できる（重さと条件はふつうどおり）' }),
+  BAG:     t('BAG', '大容量ゴミ袋', [], 3, { perm: true, weight: 0, buyNeed: 1, note: '量のマスで止まったら，盤に置いたタイルだけでなく，捨て山のタイルも排除できる（重さと条件はふつうどおり）' }),
 };
 
 export const isPerm = (k: Kind) => !!TILES[k].perm;
@@ -84,8 +86,8 @@ export const isPerm = (k: Kind) => !!TILES[k].perm;
 export const STARTING_BAG: [Kind, number][] = [['WANT', 2], ['DOUBT', 1], ['JUNK', 1], ['HES', 3]];
 /** 市場のふつうのタイル（12種．在庫は人数ぶん） */
 export const MARKET_TILES: Kind[] = ['DOWN', 'RESOLVE', 'TREAT', 'BREATH', 'STRETCH', 'DANSHARI', 'CALM', 'FREE', 'COMPARE', 'MEMO', 'LETGO', 'DETOUR'];
-/** お気に入り（5種．各1枚．山から2枚だけ並べる） */
-export const FAVS: Kind[] = ['KEEP', 'QUICK', 'DIG', 'HOME', 'BAG'];
+/** お気に入り（5種．各1枚．はじめから全部並べる） */
+export const FAVS: Kind[] = ['KEEP', 'KODAWARI', 'DIG', 'HOME', 'BAG'];
 /** 並び順（袋・捨て山の一覧） */
 export const KIND_ORDER = Object.keys(TILES) as Kind[];
 

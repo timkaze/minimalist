@@ -95,7 +95,7 @@ export function playGame(o: GameOpts): GRec {
     if (a.type === 'letgo' && a.id !== null) { r.removedBy.letgo++; gone(r, p.discard.find(c => c.id === a.id)!.kind); }
     if (a.type === 'resolve') {
       r.stops[hereFx(p).kind]++;
-      for (const k of a.buy) { r.bought[k] = (r.bought[k] ?? 0) + 1; if (!(k in r.permRound) && ['KEEP', 'QUICK', 'DIG', 'HOME', 'BAG'].includes(k)) r.permRound[k] = round; }
+      for (const k of a.buy) { r.bought[k] = (r.bought[k] ?? 0) + 1; if (!(k in r.permRound) && (FAVS as string[]).includes(k)) r.permRound[k] = round; }
       for (const id of a.remove) {
         const onBoard = p.placed.find(c => c.id === id);
         if (onBoard) r.removedBy.board++; else r.removedBy.discard++;
@@ -124,7 +124,7 @@ export function playGame(o: GameOpts): GRec {
     r.left = own.length;
     r.removed = p.removed;
     for (const c of own) r.leftKinds[c.kind] = (r.leftKinds[c.kind] ?? 0) + 1;
-    r.estLeft = r.finished ? 0 : Math.min(40, yardstick.end(zonesAfter(p, [], NONE, NONE)));
+    r.estLeft = r.finished ? 0 : Math.min(40, yardstick.end(zonesAfter(p, [], NONE)));
   });
   return { n: o.n, rounds: Math.min(s.round, cap), winners: s.winners, finishedAny: recs.some(r => r.finished), players: recs };
 }
@@ -168,6 +168,8 @@ export interface WhatIfJob {
   horizon: number;
   /** 1つの場面で試す「1つ足す」の数（無作為に選ぶ） */
   singles: number;
+  /** 「1つ足す」の候補（省いたら全部のタイルとお気に入り） */
+  singlePool?: Kind[];
   /** 上乗せを測る組の候補と，1つの場面で試す組の数 */
   pairs: [Kind, Kind][];
   pairsPer: number;
@@ -223,7 +225,7 @@ function sampleWhatIf(job: WhatIfJob): WhatIfResult {
       const base = val([]);
       const own = new Set(ownedTiles(p).map(c => c.kind));
       const can = (k: Kind) => !(TILES[k].perm && p.perms.includes(k));
-      const pool = [...MARKET_TILES, ...FAVS].filter(can);
+      const pool = (job.singlePool ?? [...MARKET_TILES, ...FAVS]).filter(can);
       for (let i = 0; i < job.singles && pool.length; i++) {
         const k = pool.splice(Math.floor(rand() * pool.length), 1)[0];
         out.single.push({ k, round, has: own.has(k), d: +(val([k]) - base).toFixed(3) });

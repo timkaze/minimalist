@@ -5,7 +5,7 @@
 //   面・向き・見比べる・手放す・掘り出し物：選べる手をそれぞれ試して一番良いもの
 //   ボットは「並びを流す」をしない
 
-import { Action, KEEP_MAX, Player, State, Tile, applyAction, canBuyAt, canDraw, canDropAt, discardLimit, drawKind, freeDiscards, hereFx, mustDraw, removeLoad } from './engine';
+import { Action, Player, State, Tile, applyAction, canBuyAt, canDraw, canDropAt, discardLimit, drawKind, freeDiscards, hereFx, mustDraw, removeLoad } from './engine';
 import { Kind, MARKET_TILES, TILES } from './tiles';
 import { Evaluator, KI, zonesAfter } from './value';
 
@@ -34,66 +34,38 @@ function fork(s: State, seat: number): State {
   return { ...s, players, log: [] };
 }
 
-/** とっておき：持ち越す手札．上限までの組を全部比べ，手番の終わりの持ち物の評価が一番良いもの */
-function chooseKeep(p: Player, ev: Evaluator): Set<number> {
-  const none = new Set<number>();
-  if (!p.perms.includes('KEEP')) return none;
-  const hand = distinct(p.hand.filter(c => !c.fresh));
-  if (!hand.length) return none;
-  const options: Tile[][] = [[]];
-  for (let i = 0; i < hand.length; i++) {
-    options.push([hand[i]]);
-    if (KEEP_MAX >= 2) {
-      const twin = p.hand.find(c => !c.fresh && c.kind === hand[i].kind && c.id !== hand[i].id);
-      if (twin) options.push([hand[i], twin]);
-      for (let j = i + 1; j < hand.length; j++) options.push([hand[i], hand[j]]);
-    }
-  }
-  // 評価が同じなら，ためらい以外をなるべく多く持ち越す（式に手札の項が無いと，どれも同じ評価になるため）
-  let best = none, bestV = Infinity;
-  for (const o of options) {
-    const keep = new Set(o.map(c => c.id));
-    const v = ev.end(zonesAfter(p, [], none, keep)) - 1e-6 * o.filter(c => c.kind !== 'HES').length;
-    if (v < bestV - 1e-9) { bestV = v; best = keep; }
-  }
-  return best;
-}
-
 /** 止まったマスで何を取得・排除するか：手番の終わりの持ち物の評価が一番良くなるように，1枚ずつ足していく */
 export function resolveBest(s: State, seat: number, o: SearchOpts): { action: Action; value: number } {
   const p = s.players[seat], ev = o.ev;
   const fx = hereFx(p);
-  const keep = chooseKeep(p, ev);
   const none = new Set<number>();
   const buy: Kind[] = [];
   const removed: Tile[] = [];
-  const z = zonesAfter(p, buy, none, keep);
+  const z = zonesAfter(p, buy, none);
   let best = ev.end(z);
   if (fx.kind === 'buy') {
     let left = fx.amount - p.flushSpent;
     const stock: Partial<Record<Kind, number>> = { ...s.market };
-    const quick = p.perms.includes('QUICK');
     for (;;) {
       let bk: Kind | null = null, bv = best - 1e-6;
       for (const k of MARKET_TILES) {
         if ((stock[k] ?? 0) < 1 || TILES[k].cost! > left || o.ban?.includes(k)) continue;
-        const arr = quick ? z.hand : z.bag;
-        arr[KI[k]]++;
+        z.bag[KI[k]]++;
         const v = ev.end(z);
-        arr[KI[k]]--;
+        z.bag[KI[k]]--;
         if (v < bv) { bv = v; bk = k; }
       }
       for (const k of s.favShown) {
         if (p.perms.includes(k) || buy.includes(k) || TILES[k].cost! > left || !canBuyAt(k, p.pos.x) || o.ban?.includes(k)) continue;
-        const v = ev.end(zonesAfter(p, [...buy, k], none, keep));
+        const v = ev.end(zonesAfter(p, [...buy, k], none));
         if (v < bv) { bv = v; bk = k; }
       }
       if (!bk) break;
       buy.push(bk);
       left -= TILES[bk].cost!;
       best = bv;
-      if (TILES[bk].perm) Object.assign(z, zonesAfter(p, buy, none, keep));
-      else { (quick ? z.hand : z.bag)[KI[bk]]++; stock[bk]!--; }
+      if (TILES[bk].perm) Object.assign(z, zonesAfter(p, buy, none));
+      else { z.bag[KI[bk]]++; stock[bk]!--; }
     }
   } else if (fx.kind === 'remove') {
     const free = freeDiscards(p, fx), dlim = discardLimit(p, fx);
@@ -123,7 +95,7 @@ export function resolveBest(s: State, seat: number, o: SearchOpts): { action: Ac
       best = bv;
     }
   }
-  return { action: { type: 'resolve', buy, remove: removed.map(c => c.id), keep: [...keep] }, value: best };
+  return { action: { type: 'resolve', buy, remove: removed.map(c => c.id) }, value: best };
 }
 
 const distinct = (ts: readonly Tile[]) => [...new Map(ts.map(c => [c.kind, c])).values()];

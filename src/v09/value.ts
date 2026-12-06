@@ -32,17 +32,16 @@ export function counts(tiles: readonly { kind: Kind }[], out = zeros()): number[
 
 /**
  * 止まったあと，buy を取得して removed を排除し keep を持ち越したときの，手番の終わりの持ち物（engine.ts の resolve・endTurn と同じ決まり）
- *   脇のタイルは捨て山へ（定位置があれば袋へ）．手札は捨て山へ（持ち越す分は残る）．取得したタイルは袋へ（すぐ使うがあれば手札へ）
+ *   脇のタイルは捨て山へ（定位置があれば袋へ）．手札は捨て山へ．取得したタイルは袋へ
  */
-export function zonesAfter(p: Player, buy: readonly Kind[], removed: ReadonlySet<number>, keep: ReadonlySet<number>): Zones {
+export function zonesAfter(p: Player, buy: readonly Kind[], removed: ReadonlySet<number>): Zones {
   const bag = counts(p.bag), disc = zeros(), hand = zeros();
   const perms = [...p.perms, ...buy.filter(k => TILES[k].perm)];
   for (const c of p.discard) if (!removed.has(c.id)) disc[KI[c.kind]]++;
   for (const c of p.placed) if (!removed.has(c.id)) disc[KI[c.kind]]++;
   counts(p.aside, perms.includes('HOME') ? bag : disc);
-  for (const c of p.hand) (keep.has(c.id) ? hand : disc)[KI[c.kind]]++;
-  const quick = p.perms.includes('QUICK');
-  for (const k of buy) if (!TILES[k].perm) (quick ? hand : bag)[KI[k]]++;
+  counts(p.hand, disc);
+  for (const k of buy) if (!TILES[k].perm) bag[KI[k]]++;
   return { bag, disc, hand, perms };
 }
 
@@ -61,7 +60,7 @@ export type Params = Record<string, number>;
 
 const HARD_KINDS: Kind[] = ['HES', 'JUNK', 'WANT', 'MEMO', 'DOUBT'];
 const SPEED_KINDS: Kind[] = ['LETGO', 'DANSHARI', 'MEMO', 'RESOLVE', 'DETOUR', 'CALM', 'FREE', 'DOWN', 'BREATH', 'COMPARE', 'TREAT', 'STRETCH'];
-const FAV_KINDS: Kind[] = ['BAG', 'DIG', 'KEEP', 'HOME', 'QUICK'];
+const FAV_KINDS: Kind[] = ['BAG', 'DIG', 'KEEP', 'HOME', 'KODAWARI'];
 
 /** 手で置いたはじめの値 */
 export const DEFAULT_PARAMS: Params = {
@@ -73,7 +72,7 @@ export const DEFAULT_PARAMS: Params = {
   'speed1.FREE': 0.04, 'speed2.FREE': 0.02, 'speed1.DOWN': 0.04, 'speed2.DOWN': 0.03, 'speed1.BREATH': 0.03, 'speed2.BREATH': 0.01,
   'speed1.COMPARE': 0.03, 'speed2.COMPARE': 0.01, 'speed1.TREAT': 0.005, 'speed2.TREAT': 0.002, 'speed1.STRETCH': 0.005, 'speed2.STRETCH': 0.002,
   // お気に入りが上げる速さ
-  'fav.BAG': 0.12, 'fav.DIG': 0.1, 'fav.KEEP': 0.05, 'fav.HOME': 0.04, 'fav.QUICK': 0.03,
+  'fav.BAG': 0.12, 'fav.DIG': 0.1, 'fav.KEEP': 0.05, 'fav.HOME': 0.04, 'fav.KODAWARI': 0.1,
   // 道具が無いときの速さ／速さの上限／道具を片付ける速さ（1手番あたりの枚数）／↓へ行けるタイルが1枚も無いときに足す手番
   baseSpeed: 0.08, maxSpeed: 0.6, cleanSpeed: 1.8, noDown: 3,
   // 手番の途中：道具がこの枚数に足りないうちは額のマスを目指す

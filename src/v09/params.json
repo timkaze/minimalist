@@ -28,11 +28,10 @@
  "speed2.TREAT": 0.001249,
  "speed1.STRETCH": 0.002347,
  "speed2.STRETCH": 0.001958,
- "fav.BAG": 0.04698,
- "fav.DIG": 0.1484,
- "fav.KEEP": 0.02648,
- "fav.HOME": 0.1048,
- "fav.QUICK": 0.02379,
+ "fav.BAG": 0.01,
+ "fav.DIG": 0.095,
+ "fav.KEEP": 0.07,
+ "fav.HOME": 0.001,
  "baseSpeed": 0.05713,
  "maxSpeed": 1.172,
  "cleanSpeed": 4.696,
@@ -47,6 +46,5 @@
  "aside.hes": 0.4257,
  "hand": 0.1652,
  "midScale": 0.9162,
- "pair.DETOUR+KEEP": 0.02857,
- "pair.LETGO+HOME": 0.02247
+ "fav.KODAWARI": 0.25
 }
