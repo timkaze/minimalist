@@ -13,8 +13,8 @@ export interface RoomInfo {
   started: boolean;
 }
 
-/** 開始のときに選べるルール（いまは「仕切り直し」のあり・なしだけ） */
-export type RoomRules = Pick<Rules, 'regroup'>;
+/** 開始のときに選べるルール（「仕切り直し」と「壁」のあり・なし） */
+export type RoomRules = Pick<Rules, 'regroup' | 'walls'>;
 
 export type ClientMsg =
   | { t: 'join'; name: string; token: string }

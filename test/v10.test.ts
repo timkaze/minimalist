@@ -1,6 +1,6 @@
 // オーバーレイ版 v0.10案（宣言版・試作）のルールのテスト
 import { describe, expect, it } from 'vitest';
-import { Action, Player, State, Tile, applyAction, hereFx, newGame, ownedTiles, printedFx, removable } from '../src/v10/engine';
+import { Action, Player, State, Tile, applyAction, canPass, hereFx, isWall, newGame, openDirs, ownedTiles, printedFx, removable, wallCells, wallSpot } from '../src/v10/engine';
 import { Kind } from '../src/v10/tiles';
 import { chooseAction } from '../src/v10/bot';
 
@@ -260,6 +260,100 @@ describe('v0.10 仕切り直しと終わり方', () => {
     draw(s, 'WANT'); act(s, { type: 'stop' }); act(s, { type: 'resolve', buy: ['DOWN'], remove: [] });
     expect(s.phase).toBe('over');
     expect(s.winners).toEqual([0]); // P2 は1枚取得して13枚
+  });
+});
+
+describe('v0.10 壁（切り替え）', () => {
+  const walled = () => { const s = game(2, { walls: true, regroup: false }); act(s, { type: 'declare', fav: 'KAKUGO' }); return s; };
+  /** 自分（P1）の次の手番まで進める */
+  const next = (s: State) => skipOthers(s);
+  it('切り替えが無ければ，初期タイルを排除しても壁は残らない', () => {
+    const s = game();
+    act(s, { type: 'declare', fav: 'KAKUGO' });
+    draw(s, 'WANT'); draw(s, 'WANT');
+    act(s, { type: 'stop' });
+    act(s, { type: 'resolve', buy: [], remove: [me(s).placed[0].id] });
+    expect(s.players[0].walls).toEqual([]);
+    expect(() => { next(s); act(s, { type: 'pass', x: 0, y: 2 }); }).toThrow();
+  });
+  it('排除した初期タイルは，止まったマスに黒い面で置く．そのマスには入れない', () => {
+    const s = walled();
+    draw(s, 'WANT'); draw(s, 'WANT'); // 捨欲2：量2・1枚
+    act(s, { type: 'stop' });
+    expect(wallSpot(me(s))).toEqual({ x: 0, y: 2 });
+    act(s, { type: 'resolve', buy: [], remove: [me(s).placed[0].id] });
+    expect(wallCells(s.players[0])).toEqual([{ pos: { x: 0, y: 2 }, n: 1 }]);
+    next(s);
+    draw(s, 'WANT');
+    expect(me(s).pos).toEqual({ x: 0, y: 1 });
+    expect(openDirs(me(s), 'WANT')).toEqual([]);
+    expect(openDirs(me(s), 'HES')).toEqual(['R']); // ↑は壁なので→だけ
+    draw(s, 'WANT'); // 壁に向かうので，置くだけで動かない
+    expect(me(s).pos).toEqual({ x: 0, y: 1 });
+    expect(me(s).placed.length).toBe(2);
+  });
+  it('同じ手番に排除した初期タイルは同じマスに重なる．買ったタイルは壁にならない', () => {
+    const s = walled();
+    draw(s, 'JUNK'); draw(s, 'JUNK'); draw(s, 'DOWN'); draw(s, 'DOWN'); draw(s, 'DOUBT'); draw(s, 'DOUBT'); // (2,2)：量2・2枚
+    act(s, { type: 'stop' });
+    const [, , d1, , b1, b2] = me(s).placed;
+    expect(hereFx(me(s))).toEqual({ kind: 'remove', amount: 2, count: 2 });
+    act(s, { type: 'resolve', buy: [], remove: [b1.id, b2.id] });
+    expect(wallCells(s.players[0])).toEqual([{ pos: { x: 2, y: 2 }, n: 2 }]);
+    next(s);
+    draw(s, 'JUNK'); draw(s, 'JUNK'); draw(s, 'DOWN'); draw(s, 'DOWN'); // (2,1) から↑は壁：(2,1) のまま
+    expect(me(s).pos).toEqual({ x: 2, y: 1 });
+    act(s, { type: 'stop' });
+    act(s, { type: 'resolve', buy: [], remove: [me(s).placed[2].id] }); // 片付けたい（買ったタイル）
+    expect(s.players[0].walls.length).toBe(2);
+    expect(d1.kind).toBe('DOWN');
+  });
+  it('START で止まったら START の右，次は上，両方壁なら右に重ねる．囲まれたら動けない', () => {
+    const s = walled();
+    for (const spot of [{ x: 1, y: 0 }, { x: 0, y: 1 }, { x: 1, y: 0 }]) {
+      const d = draw(s, 'DOUBT');
+      act(s, { type: 'stop' });
+      expect(wallSpot(me(s))).toEqual(spot);
+      act(s, { type: 'resolve', buy: [], remove: [d.id] });
+      next(s);
+    }
+    expect(wallCells(s.players[0])).toEqual([{ pos: { x: 1, y: 0 }, n: 2 }, { pos: { x: 0, y: 1 }, n: 1 }]);
+    draw(s, 'JUNK');
+    expect(me(s).pos).toEqual({ x: 0, y: 0 });
+    draw(s, 'HES'); // どちらにも進めない：置いて，その場で止まる
+    expect(s.turn).toBe('resolve');
+    expect(me(s).pos).toEqual({ x: 0, y: 0 });
+  });
+  it('手放すで排除した初期タイルも，止まったマスに置く', () => {
+    const s = walled();
+    const [h] = tiles('HES');
+    me(s).discard = [h];
+    draw(s, 'LETGO'); act(s, { type: 'face', side: 'back' });
+    act(s, { type: 'letgo', id: h.id });
+    draw(s, 'WANT'); draw(s, 'JUNK');
+    act(s, { type: 'stop' });
+    act(s, { type: 'resolve', buy: [], remove: [] });
+    expect(s.players[0].walls.map(w => [w.kind, w.pos])).toEqual([['HES', { x: 1, y: 1 }]]);
+  });
+  it('手番をパスすると，壁のタイルを1枚取り除ける（手番の初めだけ）', () => {
+    const s = walled();
+    draw(s, 'JUNK'); draw(s, 'JUNK'); draw(s, 'DOWN'); draw(s, 'DOWN'); draw(s, 'DOUBT'); draw(s, 'DOUBT');
+    act(s, { type: 'stop' });
+    act(s, { type: 'resolve', buy: [], remove: [me(s).placed[4].id, me(s).placed[5].id] });
+    next(s);
+    expect(canPass(s, me(s))).toBe(true);
+    expect(() => act(s, { type: 'pass', x: 0, y: 0 })).toThrow();
+    act(s, { type: 'pass', x: 2, y: 2 });
+    expect(s.current).toBe(1); // 手番は終わる
+    expect(s.players[0].walls.length).toBe(1);
+    expect(s.players[0].regroup).toBe(false);
+    next(s);
+    draw(s, 'JUNK');
+    expect(canPass(s, me(s))).toBe(false);
+    expect(() => act(s, { type: 'pass', x: 2, y: 2 })).toThrow(); // 引いたあとはパスできない
+    pass(s); next(s);
+    act(s, { type: 'pass', x: 2, y: 2 });
+    expect(isWall(s.players[0], { x: 2, y: 2 })).toBe(false);
   });
 });
 

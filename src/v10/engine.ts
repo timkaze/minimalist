@@ -4,6 +4,8 @@
 //   縦の段＝「どれだけ」（額・量），横の列＝「何枚まで」
 //   ためらい：置いて進んだら止まる．止まったら枚数は1．止めたためらいはその手番に捨てられない．手札から出せば止まらない
 //   仕切り直し（この試作で足した保証）：何も取得も排除もしなかった手番のあと，次の手番の初めに1枚引いて手札に持つ
+//   壁（切り替え rules.walls．2026-12-07 の案）：排除した初期タイルは，黒い面にして，その手番に止まったマスに置く．そのマスは壁（入れない）．
+//     START で止まったときは START の右のマス（すでに壁なら上．両方壁なら右に重ねる）．手番をパスすると，壁のタイルを1枚取り除ける（詰み防止）
 
 import { DELTA, Dir, FAVS, Kind, MARKET_TILES, STARTING_BAG, TILES, isPerm } from './tiles';
 import { nextRandom } from '../engine/rng';
@@ -27,8 +29,10 @@ export interface Rules {
   seatBonus: boolean | number[];
   /** 打ち切りのラウンド */
   maxRounds: number;
+  /** 壁：排除した初期タイルを，黒い面にして止まったマスに置く（そのマスには入れなくなる）．手番をパスすると壁のタイルを1枚取り除ける */
+  walls: boolean;
 }
-export const DEFAULT_RULES: Rules = { regroup: true, seatBonus: true, maxRounds: MAX_ROUNDS };
+export const DEFAULT_RULES: Rules = { regroup: true, seatBonus: true, maxRounds: MAX_ROUNDS, walls: false };
 
 // ---- 盤 ----
 
@@ -50,6 +54,8 @@ export interface Tile { id: number; kind: Kind }
 /** on：裏の効果を使ってから表で置いた（一石二鳥）．fromHand：手札から出した */
 export interface Placed extends Tile { pos: Pos; on?: boolean; fromHand?: boolean }
 export interface Pending extends Tile { fromHand: boolean }
+/** 壁になった初期タイル（黒い面）．同じマスに重なることがある */
+export interface WallTile extends Tile { pos: Pos }
 
 /**
  * 手番の場面
@@ -104,6 +110,12 @@ export interface Player {
   deferred: { tile: Pending; dir: Dir | null } | null;
   /** 後手の初手のおまけ：最初の手番だけ，止まったマスの額に足す */
   firstBonus: number;
+  /** 壁（rules.walls）：盤に残っている黒いタイル．捨欲の面で，この人だけに効く */
+  walls: WallTile[];
+  /** 壁：この手番に手放すで排除した初期タイル（止まったマスに置くまで持っておく） */
+  wallDebt: Tile[];
+  /** 手番の初めで，まだ何もしていない（パスできる） */
+  fresh: boolean;
 }
 
 export interface State {
@@ -139,6 +151,8 @@ export type Action =
   /** 手放す：捨て山から排除する1枚（null は排除しない） */
   | { type: 'letgo'; id: number | null }
   | { type: 'stop' }
+  /** 壁：手番をパスして，そのマスの壁のタイルを1枚取り除く（手番の初めだけ） */
+  | { type: 'pass'; x: number; y: number }
   | { type: 'resolve'; buy: Kind[]; remove: number[] };
 
 export class RuleError extends Error {}
@@ -160,7 +174,7 @@ export function newGame(setup: { name: string; isBot?: boolean; botType?: string
     s.players.push({
       name: p.name, isBot: !!p.isBot, botType: p.botType, side: 'want', declaredRound: null,
       bag, discard: [], placed: [], aside: [], hand: [], pending: null, pos: { x: 0, y: 0 }, perms: [], removed: 0, gone: [], bought: 0, finished: false,
-      drew: false, canDeclare: false, passLeft: 0, passAll: false, plus: 0, bold: false, trashDay: false, stoppedBy: null, gained: false, regroup: false, deferred: null,
+      drew: false, canDeclare: false, walls: [], wallDebt: [], fresh: false, passLeft: 0, passAll: false, plus: 0, bold: false, trashDay: false, stoppedBy: null, gained: false, regroup: false, deferred: null,
       firstBonus: Array.isArray(r.seatBonus) ? r.seatBonus[seat] ?? 0 : r.seatBonus ? seatBonusOf(seat, setup.length) : 0,
     });
   }
@@ -177,8 +191,29 @@ export const ownedTiles = (p: Player): Tile[] => [...p.bag, ...p.discard, ...p.p
 export const canDraw = (p: Player) => p.bag.length > 0 || p.discard.length > 0;
 /** 止める前に，袋から1枚引く必要があるか */
 export const mustDraw = (p: Player) => !p.drew && canDraw(p);
-/** その種類のタイルが，今いるマスから進める向き */
-export const openDirs = (p: Player, kind: Kind): Dir[] => TILES[kind].dirs.filter(d => inBoard(step(p.pos, d)));
+/** 初期の袋のタイルか（排除すると壁になる） */
+export const isInitial = (k: Kind) => STARTING_BAG.some(x => x[0] === k);
+/** そのマスが壁か（黒いタイルが1枚でもある） */
+export const isWall = (p: Player, pos: Pos) => p.walls.some(w => samePos(w.pos, pos));
+/** 壁のあるマスと，重なっている枚数 */
+export function wallCells(p: Player): { pos: Pos; n: number }[] {
+  const out: { pos: Pos; n: number }[] = [];
+  for (const w of p.walls) { const c = out.find(o => samePos(o.pos, w.pos)); if (c) c.n++; else out.push({ pos: { ...w.pos }, n: 1 }); }
+  return out;
+}
+/** その種類のタイルが，今いるマスから進める向き（盤の外と壁には進めない） */
+export const openDirs = (p: Player, kind: Kind): Dir[] => TILES[kind].dirs.filter(d => { const n = step(p.pos, d); return inBoard(n) && !isWall(p, n); });
+/**
+ * 壁：いま止まって初期タイルを排除したら，黒いタイルを置くマス．
+ * 止まったマス．START なら右のマス（すでに壁なら上のマス．両方壁なら右に重ねる）
+ */
+export function wallSpot(p: Player): Pos {
+  if (p.pos.x !== 0 || p.pos.y !== 0) return { ...p.pos };
+  const right = { x: 1, y: 0 }, up = { x: 0, y: 1 };
+  return !isWall(p, right) ? right : !isWall(p, up) ? up : right;
+}
+/** 壁：いまパスして壁のタイルを取り除けるか（捨欲の面で，手番の初め） */
+export const canPass = (s: State, p: Player) => s.rules.walls && s.turn === 'move' && p.fresh && p.walls.length > 0;
 /** その種類のタイルを，いま裏で使えるか（緑の2種と思い切りの裏は，宣言のあとだけ） */
 export const backUsable = (p: Player, kind: Kind) => { const b = TILES[kind].back; return !!b && (!b.purgeOnly || p.side === 'purge'); };
 /** 全部出し：捨欲の面で，袋も捨て山も空（持ち物を全部並べた手番） */
@@ -228,6 +263,7 @@ export function drawKind(s: State, seat: number, kind: Kind): void {
   if (i < 0) throw new RuleError('袋にない種類です');
   p.drew = true;
   p.canDeclare = false;
+  p.fresh = false;
   beginPending(s, p, { ...p.bag.splice(i, 1)[0], fromHand: false });
 }
 
@@ -322,6 +358,7 @@ function placeDeferred(s: State, p: Player): void {
 /** 手番の初め：宣言できる（まだの人）．仕切り直し・★とっておきで手札を引く */
 function beginTurn(s: State, p: Player): void {
   s.turn = 'move';
+  p.fresh = true;
   p.canDeclare = p.side === 'want';
   if (p.regroup) {
     p.regroup = false;
@@ -355,6 +392,7 @@ export function applyAction(s: State, seat: number, a: Action): void {
       if (!c) throw new RuleError('袋も捨て山も空です');
       p.drew = true;
       p.canDeclare = false;
+      p.fresh = false;
       beginPending(s, p, { ...c, fromHand: false });
       return;
     }
@@ -363,6 +401,7 @@ export function applyAction(s: State, seat: number, a: Action): void {
       const i = p.hand.findIndex(c => c.id === a.id);
       if (i < 0) throw new RuleError('手札にないタイルです');
       p.canDeclare = false;
+      p.fresh = false;
       beginPending(s, p, { ...p.hand.splice(i, 1)[0], fromHand: true });
       return;
     }
@@ -380,6 +419,7 @@ export function applyAction(s: State, seat: number, a: Action): void {
         p.removed++;
         p.gone.push(c);
         p.gained = true;
+        if (s.rules.walls && isInitial(c.kind)) p.wallDebt.push(c);
         s.log.push(`${p.name}：手放すで捨て山の「${TILES[c.kind].name}」を排除`);
       }
       s.turn = 'move';
@@ -390,7 +430,20 @@ export function applyAction(s: State, seat: number, a: Action): void {
       if (s.turn !== 'move') throw new RuleError('今は止められません');
       if (mustDraw(p)) throw new RuleError('少なくとも1枚は袋から引いてください');
       p.canDeclare = false;
+      p.fresh = false;
       s.turn = 'resolve';
+      return;
+    }
+    case 'pass': {
+      if (!s.rules.walls) throw new RuleError('このルールではパスできません');
+      if (s.turn !== 'move' || !p.fresh) throw new RuleError('パスできるのは，自分の手番の初め（引く前）だけです');
+      let i = -1;
+      for (let k = p.walls.length - 1; k >= 0; k--) if (p.walls[k].pos.x === a.x && p.walls[k].pos.y === a.y) { i = k; break; }
+      if (i < 0) throw new RuleError('そのマスに壁はありません');
+      p.walls.splice(i, 1);
+      p.gained = true; // パスは仕切り直しの対象にしない
+      s.log.push(`${p.name}：手番をパスして，壁を1枚取り除いた（${isWall(p, a) ? 'まだ壁が残っている' : 'マスが空いた'}）`);
+      endTurn(s, p);
       return;
     }
     case 'resolve': {
@@ -444,6 +497,15 @@ function resolve(s: State, p: Player, a: { buy: Kind[]; remove: number[] }): voi
       p.gained = true;
       parts.push(`${ids.length}枚排除（${tiles.map(c => TILES[c.kind].name).join('・')}）`);
     }
+    // 壁：この手番に排除した初期タイル（手放すで排除したものも）を，黒い面にして止まったマスに置く
+    if (s.rules.walls) {
+      const black = [...p.wallDebt, ...tiles.filter(c => isInitial(c.kind))];
+      if (black.length) {
+        const spot = wallSpot(p);
+        p.walls.push(...black.map(c => ({ id: c.id, kind: c.kind, pos: { ...spot } })));
+        parts.push(`壁 ${black.length}枚（${spot.x === p.pos.x && spot.y === p.pos.y ? '止まったマス' : 'START の隣'}）`);
+      }
+    }
   }
   s.log.push(parts.join(' / '));
   endTurn(s, p);
@@ -458,6 +520,8 @@ function endTurn(s: State, p: Player): void {
   p.pos = { x: 0, y: 0 };
   p.drew = false;
   p.canDeclare = false;
+  p.fresh = false;
+  p.wallDebt = [];
   p.firstBonus = 0;
   p.passLeft = 0;
   p.passAll = false;

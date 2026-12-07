@@ -104,8 +104,8 @@ export class V10Room extends DurableObject<Env> {
           if (!isHost) throw new RuleError('開始できるのはホストだけです');
           if (msg.t === 'start' && data.game) throw new RuleError('すでに始まっています');
           if (data.seats.length < 2) throw new RuleError('2人以上（ボット含む）必要です');
-          // 選べるルールは「仕切り直し」のあり・なしだけ（省いたら，あり）
-          data.game = newGame(data.seats.map(s => ({ name: s.name, isBot: s.isBot, botType: s.botType })), randomSeed(), { regroup: msg.rules?.regroup !== false });
+          // 選べるルールは「仕切り直し」（省いたら，あり）と「壁」（省いたら，なし）だけ
+          data.game = newGame(data.seats.map(s => ({ name: s.name, isBot: s.isBot, botType: s.botType })), randomSeed(), { regroup: msg.rules?.regroup !== false, walls: msg.rules?.walls === true });
           break;
         }
         case 'toLobby': {
