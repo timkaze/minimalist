@@ -4,15 +4,16 @@
 import { spawn } from 'node:child_process';
 import { createInterface } from 'node:readline';
 import { fileURLToPath } from 'node:url';
-import { Action, Rules, State, applyAction, hereFx, newGame, ownedTiles } from '../src/v10/engine';
+import { Action, Rules, State, applyAction, hereFx, inBoard, isInitial, isWall, newGame, ownedTiles, step, wallCells, wallSpot } from '../src/v10/engine';
 import { SearchOpts, chooseSearch } from '../src/v10/search';
 import { Evaluator, Params, counts, makeEvaluator } from '../src/v10/value';
 import { Color, Kind, MARKET_TILES, TILES } from '../src/v10/tiles';
 
 /** 何も得られなかった手番の原因：1枚目のためらいで止められた／それ以外でためらいに止められた／自分で止めた */
 export type DeadCause = 'hesFirst' | 'hesLater' | 'self';
-export interface DeadCount { turns: number; dead: number; hesFirst: number; hesLater: number; self: number }
-const deadZero = (): DeadCount => ({ turns: 0, dead: 0, hesFirst: 0, hesLater: 0, self: 0 });
+/** wall：何も得られなかった手番のうち，その手番に壁で進めなかったことがある手番（原因とは別に数える）．pass：パスした手番（dead には入れない） */
+export interface DeadCount { turns: number; dead: number; hesFirst: number; hesLater: number; self: number; wall: number; pass: number }
+const deadZero = (): DeadCount => ({ turns: 0, dead: 0, hesFirst: 0, hesLater: 0, self: 0, wall: 0, pass: 0 });
 
 /** 1人ぶんの記録 */
 export interface PRec {
@@ -54,6 +55,19 @@ export interface PRec {
   ownedByRound: number[];
   /** あと何手番かの見積もり（終えた人は 0） */
   estLeft: number;
+  // ---- 壁（rules.walls） ----
+  /** 壁を置いた回数（止まって初期タイルを捨てた手番）ごと：START からの歩数・置いた枚数・ラウンド */
+  wallPuts: { dist: number; n: number; round: number }[];
+  /** 試合の終わりに残っている壁：マスの数・タイルの枚数 */
+  wallCellsEnd: number; wallTilesEnd: number;
+  /** パスしたラウンド */
+  passRounds: number[];
+  /** 捨欲の面の手番の初めに：START の上と右が両方壁だった回数／どちらか片方が壁だった回数 */
+  sealedTurns: number; halfSealedTurns: number;
+  /** 壁で進めなかった回数（置いたのに動けなかった．盤の端は数えない）／そういうことがあった手番の数 */
+  wallBlocks: number; wallBlockTurns: number;
+  /** 初期タイルを捨てたのに壁にならなかった枚数は無い（START でも隣に置く）．START で止まって壁を置いた回数 */
+  wallAtStart: number;
 }
 export interface GRec { n: number; rounds: number; winners: number[]; capped: boolean; players: PRec[] }
 
@@ -85,7 +99,7 @@ export interface GameOpts {
 const FAV_OF: Partial<Record<Color, Kind>> = { orange: 'KAKUGO', blue: 'KEEP', green: 'BAG', red: 'BOTH' };
 const yardstick = makeEvaluator();
 const evCache = new Map<string, Evaluator>();
-export const evOf = (p: Params) => { const k = JSON.stringify(p); let e = evCache.get(k); if (!e) evCache.set(k, e = makeEvaluator(p)); return e; };
+export const evOf = (p: Params, walls = false) => { const k = (walls ? 'W' : '') + JSON.stringify(p); let e = evCache.get(k); if (!e) evCache.set(k, e = makeEvaluator(p, { walls })); return e; };
 
 function styleOpts(st: Style | undefined): Partial<SearchOpts> {
   if (!st) return {};
@@ -97,7 +111,7 @@ export function playGame(o: GameOpts): GRec {
   const s: State = newGame(Array.from({ length: o.n }, (_, i) => ({ name: `B${i}`, isBot: true })), o.seed, o.rules ?? {});
   s.playOut = !!o.playOut;
   const cap = s.rules.maxRounds;
-  const evs = Array.from({ length: o.n }, (_, i) => evOf(o.params[i % o.params.length]));
+  const evs = Array.from({ length: o.n }, (_, i) => evOf(o.params[i % o.params.length], s.rules.walls));
   const sts = Array.from({ length: o.n }, (_, i) => styleOpts(o.styles?.[i]));
   let rs = (o.seed ^ 0x9e3779b9) >>> 0;
   const rand = () => { rs = (rs + 0x6d2b79f5) | 0; let t = rs; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
@@ -106,29 +120,46 @@ export function playGame(o: GameOpts): GRec {
     deadWant: deadZero(), deadPurge: deadZero(), deadByPhase: [deadZero(), deadZero(), deadZero()],
     hesStops: 0, hesFirst: 0, hesPass: 0, hesHand: 0, faces: {}, removedBy: { board: 0, letgo: 0, discard: 0 }, removedKinds: {}, stopperDropped: 0, allOuts: 0, hesGone: -1, regroups: 0,
     buyTurns: 0, buyTiles: 0, buyAmount: 0, purgeTurns: 0, purgeTiles: 0, ownedByRound: [], estLeft: 0,
+    wallPuts: [], wallCellsEnd: 0, wallTilesEnd: 0, passRounds: [], sealedTurns: 0, halfSealedTurns: 0, wallBlocks: 0, wallBlockTurns: 0, wallAtStart: 0,
   }));
   const face = (r: PRec, k: Kind, i: 0 | 1 | 2) => { (r.faces[k] ??= [0, 0, 0])[i]++; };
   const gone = (r: PRec, k: Kind) => { r.removedKinds[k] = (r.removedKinds[k] ?? 0) + 1; };
-  let turnKey = '', turnDraws = 0, turnLetgo = 0;
+  let turnKey = '', turnDraws = 0, turnLetgo = 0, turnBlocked = 0, turnLetgoInit = 0;
   let guard = 0;
   while (s.phase === 'play' && guard++ < 200000) {
     const seat = s.current, p = s.players[seat], r = recs[seat], round = s.round;
     if (turnKey !== `${round}-${seat}`) {
-      turnKey = `${round}-${seat}`; turnDraws = 0; turnLetgo = 0;
+      turnKey = `${round}-${seat}`; turnDraws = 0; turnLetgo = 0; turnBlocked = 0; turnLetgoInit = 0;
       r.ownedByRound[round] = ownedTiles(p).length;
+      if (s.rules.walls && p.side === 'purge') {
+        const up = isWall(p, { x: 0, y: 1 }), right = isWall(p, { x: 1, y: 0 });
+        if (up && right) r.sealedTurns++; else if (up || right) r.halfSealedTurns++;
+      }
     }
     const a: Action = chooseSearch(s, { ev: evs[seat], plies: o.plies ?? 2, rand, ...sts[seat] });
     const placedBefore = p.placed.length, pending = p.pending;
     if (a.type === 'declare') { r.declaredRound = round; r.fav = a.fav; r.ownedAtDeclare = ownedTiles(p).length; }
     if (a.type === 'draw') { r.draws++; turnDraws++; }
-    if (a.type === 'letgo' && a.id !== null) { r.removedBy.letgo++; turnLetgo++; gone(r, p.discard.find(c => c.id === a.id)!.kind); }
+    if (a.type === 'letgo' && a.id !== null) { const k = p.discard.find(c => c.id === a.id)!.kind; r.removedBy.letgo++; turnLetgo++; if (isInitial(k)) turnLetgoInit++; gone(r, k); }
+    if (a.type === 'pass') {
+      // パス：手番として数える（何も得られなかった手番には入れず，別に数える）
+      const phase = round <= 5 ? 0 : round <= 10 ? 1 : 2;
+      for (const d of [r.deadPurge, r.deadByPhase[phase]]) { d.turns++; d.pass++; }
+      r.passRounds.push(round);
+      r.turns++;
+    }
     if (a.type === 'resolve') {
       const fx = hereFx(p), stopped = p.stoppedBy !== null;
       const gained = a.buy.length > 0 || a.remove.length > 0 || turnLetgo > 0;
       const phase = round <= 5 ? 0 : round <= 10 ? 1 : 2;
       for (const d of [p.side === 'want' ? r.deadWant : r.deadPurge, r.deadByPhase[phase]]) {
         d.turns++;
-        if (!gained) { d.dead++; d[stopped ? (turnDraws === 1 && p.placed.length === 1 ? 'hesFirst' : 'hesLater') : 'self']++; }
+        if (!gained) { d.dead++; d[stopped ? (turnDraws === 1 && p.placed.length === 1 ? 'hesFirst' : 'hesLater') : 'self']++; if (turnBlocked) d.wall++; }
+      }
+      if (turnBlocked) r.wallBlockTurns++;
+      if (s.rules.walls && fx.kind === 'remove') {
+        const black = turnLetgoInit + a.remove.filter(id => { const c = p.placed.find(x => x.id === id) ?? p.discard.find(x => x.id === id); return !!c && isInitial(c.kind); }).length;
+        if (black) { const spot = wallSpot(p); r.wallPuts.push({ dist: spot.x + spot.y, n: black, round }); if (p.pos.x === 0 && p.pos.y === 0) r.wallAtStart++; }
       }
       if (fx.kind === 'buy') { r.buyTurns++; r.buyTiles += a.buy.length; r.buyAmount += fx.amount; }
       else {
@@ -144,7 +175,13 @@ export function playGame(o: GameOpts): GRec {
       }
     }
     const handBefore = p.hand.length, regroupBefore = s.players.map(q => q.regroup);
+    const posBefore = { ...p.pos };
     applyAction(s, seat, a);
+    // 壁で進めなかった：置いたのに動かず，そのタイルの向きの先に（盤の中の）壁がある
+    if (s.rules.walls && p.placed.length > placedBefore && p.pos.x === posBefore.x && p.pos.y === posBefore.y) {
+      const c = p.placed[p.placed.length - 1];
+      if (TILES[c.kind].dirs.some(d => { const n = step(posBefore, d); return inBoard(n) && isWall(p, n); })) { r.wallBlocks++; turnBlocked++; }
+    }
     if (a.type === 'face' && pending) {
       face(r, pending.kind, a.side === 'front' ? 0 : a.side === 'back' ? 1 : 2);
       if (pending.kind === 'HES') {
@@ -171,12 +208,16 @@ export function playGame(o: GameOpts): GRec {
       if (s.phase === 'play') { const q = s.current; if (regroupBefore[q] && !s.players[q].regroup) recs[q].regroups++; }
     } else if (a.type === 'letgo') {
       if (r.hesGone < 0 && !ownedTiles(p).some(c => c.kind === 'HES')) r.hesGone = round;
+    } else if (a.type === 'pass') {
+      if (s.phase === 'play') { const q = s.current; if (regroupBefore[q] && !s.players[q].regroup) recs[q].regroups++; }
     }
   }
   s.players.forEach((p, i) => {
     const r = recs[i], own = ownedTiles(p);
     r.left = own.length;
     r.removed = p.removed;
+    r.wallCellsEnd = wallCells(p).length;
+    r.wallTilesEnd = p.walls.length;
     for (const c of own) r.leftKinds[c.kind] = (r.leftKinds[c.kind] ?? 0) + 1;
     r.estLeft = r.finished ? 0 : Math.min(40, p.side === 'purge' ? yardstick.purge(counts(own), p.perms) : yardstick.want(counts(own), [], s.market) + 2);
   });

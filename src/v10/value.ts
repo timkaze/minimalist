@@ -6,8 +6,11 @@
 //          買い足しは，ふつうの額で買える範囲から，purge が一番良くなるものを1枚ずつ足して見積もる
 //   式の中の数値（Params）は，自己対戦で「片付け終わるまでの手番が短くなる」ように調整する（training/v10-evolve.ts．結果は params.json）
 //   v0.9 で，評価を対戦の結果に「当てはめる」方式は全部弱くなったので，式は手作りのまま数値だけを調整する
+//   壁（rules.walls）：↑と→にしか進めないので，壁は関所になる．「届きやすさ」＝壁を避けて進んだときに止まれるマスの良さの見込み（壁なしの盤との比）で
+//          捨てる速さを割り引く．これから置くことになる壁の損は，初期のタイルの枚数と，袋の薄さから見積もる（道具が多いほど遠くで捨てられる）
 
 import { Kind, KIND_ORDER, MARKET_TILES, TILES } from './tiles';
+import { COUNT_COL, REMOVE_ROW, SIZE } from './engine';
 
 /** 袋に入る種類（★お気に入り以外） */
 export const BAG_KINDS: Kind[] = KIND_ORDER.filter(k => !TILES[k].perm);
@@ -45,12 +48,65 @@ export const DEFAULT_PARAMS: Params = {
   typAmount: 2.6, buyTurn: 1,
   // 仕切り直し（次の手番に手札 +1）の値打ち（手番）
   regroup: 0.15,
+  // 壁（rules.walls のときだけ使う）：届きやすさが落ちたぶん，初期のタイルを捨てる速さ／道具を片付ける速さを割り引く強さ（指数）
+  'wall.pow': 1, 'wall.restPow': 0.5,
+  // 壁：これから置く壁の損．初期のタイル1枚ごとに，捨て切るまでの手番が延びる割合（袋が薄いほど大きい．速さが wall.ref のとき半分）
+  'wall.future': 0.04, 'wall.ref': 0.5,
 };
 export const PARAM_NAMES = Object.keys(DEFAULT_PARAMS);
 
+// ---- 壁：届きやすさ ----
+const NCELL = SIZE * SIZE;
+/** 捨欲の面で，そのマスに止まったときの良さ（量と枚数．量1のマスは，重さ2以上を捨てられないので低く見る） */
+const CELL_V = new Float64Array(NCELL);
+for (let y = 0; y < SIZE; y++) for (let x = 0; x < SIZE; x++) CELL_V[y * SIZE + x] = REMOVE_ROW[y] + 0.4 * (COUNT_COL[x] - 1) - (REMOVE_ROW[y] < 2 ? 0.6 : 0);
+/** 1手番に引くタイルの向きの割合（ふつうの袋の目安）：↑だけ／→だけ／選べる／動かない／ためらい（選んで進み，止まる） */
+const MIX = { U: 0.27, R: 0.27, E: 0.08, N: 0.13, H: 0.25 };
+/** ためらいで止められたマスの良さの割引（枚数が1になり，止めたためらいは捨てられない） */
+const HES_STOP = 0.6;
+const REACH_STEPS = 6;
+/** 壁の場所を1つの数にまとめる（マス 0〜35 のビット．32ビットを超えるので上下に分けて足す） */
+export function wallKeyOf(walls: readonly { pos: { x: number; y: number } }[], extra?: { x: number; y: number }, without?: { x: number; y: number }): number {
+  let lo = 0, hi = 0;
+  const set = (x: number, y: number) => { const i = y * SIZE + x; if (i < 18) lo |= 1 << i; else hi |= 1 << (i - 18); };
+  for (const w of walls) if (!(without && w.pos.x === without.x && w.pos.y === without.y)) set(w.pos.x, w.pos.y);
+  if (extra) set(extra.x, extra.y);
+  return hi * 262144 + lo;
+}
+/** その壁の並びで，START から1手番に見込める「止まれるマスの良さ」（引くか止めるかを選びながら REACH_STEPS 枚まで） */
+function reachRaw(key: number): number {
+  const lo = key % 262144, hi = Math.floor(key / 262144);
+  const wall = (i: number) => (i < 18 ? (lo >> i) & 1 : (hi >> (i - 18)) & 1) === 1;
+  let g = Float64Array.from(CELL_V);
+  for (let k = 0; k < REACH_STEPS; k++) {
+    const n = new Float64Array(NCELL);
+    for (let y = 0; y < SIZE; y++) for (let x = 0; x < SIZE; x++) {
+      const i = y * SIZE + x;
+      const up = y + 1 < SIZE && !wall(i + SIZE) ? i + SIZE : i, right = x + 1 < SIZE && !wall(i + 1) ? i + 1 : i;
+      const hes = up === i && right === i ? CELL_V[i] : Math.max(up === i ? -1 : CELL_V[up], right === i ? -1 : CELL_V[right]);
+      const go = MIX.U * g[up] + MIX.R * g[right] + MIX.E * Math.max(g[up], g[right]) + MIX.N * g[i] + MIX.H * HES_STOP * hes;
+      n[i] = Math.max(CELL_V[i], go);
+    }
+    g = n;
+  }
+  // 手番は必ず1枚引くので，START から「1枚引いたあと」の見込み
+  const up = !wall(SIZE) ? SIZE : 0, right = !wall(1) ? 1 : 0;
+  const hes = up === 0 && right === 0 ? CELL_V[0] : Math.max(up === 0 ? -1 : CELL_V[up], right === 0 ? -1 : CELL_V[right]);
+  return MIX.U * g[up] + MIX.R * g[right] + MIX.E * Math.max(g[up], g[right]) + MIX.N * g[0] + MIX.H * HES_STOP * hes;
+}
+const REACH_OPEN = reachRaw(0);
+const reachCache = new Map<number, number>();
+/** 届きやすさ（壁なしの盤を1として 0.05〜1） */
+export function wallFactor(key: number): number {
+  if (!key) return 1;
+  let f = reachCache.get(key);
+  if (f === undefined) { f = Math.max(0.05, Math.min(1, reachRaw(key) / REACH_OPEN)); if (reachCache.size > 200000) reachCache.clear(); reachCache.set(key, f); }
+  return f;
+}
+
 export interface Evaluator {
-  /** 捨欲の面：その持ち物（種類ごとの枚数）と★で，あと何手番か */
-  purge(own: ArrayLike<number>, perms: readonly Kind[]): number;
+  /** 捨欲の面：その持ち物（種類ごとの枚数）と★で，あと何手番か．reach：壁があるときの届きやすさ（wallFactor．壁が無ければ 1） */
+  purge(own: ArrayLike<number>, perms: readonly Kind[], reach?: number): number;
   /** 宣言したとして，選べる★のうち一番良いものでの purge（選べる★が無ければ★なし） */
   purgeBest(own: ArrayLike<number>, favs: readonly Kind[]): number;
   /** purgeBest で選ばれる★ */
@@ -61,9 +117,10 @@ export interface Evaluator {
   regroup: number;
 }
 
-/** 数値から評価関数を作る */
-export function makeEvaluator(params: Params = DEFAULT_PARAMS): Evaluator {
+/** 数値から評価関数を作る．opts.walls：壁のルールで打つ（これから置く壁の損を見積もりに入れる） */
+export function makeEvaluator(params: Params = DEFAULT_PARAMS, opts: { walls?: boolean } = {}): Evaluator {
   const P = { ...DEFAULT_PARAMS, ...params };
+  const wallsRule = !!opts.walls;
   const hard = new Float64Array(NK), sp1 = new Float64Array(NK), sp2 = new Float64Array(NK);
   for (const k of HARD_KINDS) hard[KI[k]] = P[`hard.${k}`];
   for (const k of MARKET_TILES) { sp1[KI[k]] = P[`speed1.${k}`]; sp2[KI[k]] = P[`speed2.${k}`]; }
@@ -81,20 +138,24 @@ export function makeEvaluator(params: Params = DEFAULT_PARAMS): Evaluator {
       default: return 0;
     }
   };
-  /** favAdd：★が足す速さ */
-  const turns = (own: ArrayLike<number>, favAdd: number): number => {
-    let n = 0, h = 0, speed = P.baseSpeed + favAdd, rest = 0;
+  /** favAdd：★が足す速さ．reach：届きやすさ（壁のルールのときだけ使う） */
+  const turns = (own: ArrayLike<number>, favAdd: number, reach = 1): number => {
+    let n = 0, h = 0, speed = P.baseSpeed + favAdd, rest = 0, init = 0;
     for (let i = 0; i < NK; i++) {
       const c = own[i];
       if (!c) continue;
       n += c;
-      if (hard[i]) h += hard[i] * c; else rest += c;
+      if (hard[i]) { h += hard[i] * c; init += c; } else rest += c;
       speed += sp1[i] + (c > 1 ? sp2[i] : 0);
     }
     if (!n) return 0;
-    return h / Math.min(P.maxSpeed, Math.max(0.02, speed)) + rest / P.cleanSpeed + 1;
+    if (!wallsRule) return h / Math.min(P.maxSpeed, Math.max(0.02, speed)) + rest / P.cleanSpeed + 1;
+    // 壁：いまの壁で落ちた届きやすさ（reach）と，これから置く壁の損（初期のタイルの枚数 × 袋の薄さ）
+    const sp = Math.max(0.02, speed);
+    const future = 1 + P['wall.future'] * init / (1 + sp / P['wall.ref']);
+    return (h / Math.min(P.maxSpeed, sp)) * future / Math.pow(reach, P['wall.pow']) + rest / (P.cleanSpeed * Math.pow(reach, P['wall.restPow'])) + 1;
   };
-  const purge = (own: ArrayLike<number>, perms: readonly Kind[]) => { let f = 0; for (const k of perms) f += favSpeed(own, k); return turns(own, f); };
+  const purge = (own: ArrayLike<number>, perms: readonly Kind[], reach = 1) => { let f = 0; for (const k of perms) f += favSpeed(own, k); return turns(own, f, reach); };
   const bestFav = (own: ArrayLike<number>, favs: readonly Kind[]): Kind | null => {
     let best: Kind | null = null, bv = -1;
     for (const k of favs) { const v = favSpeed(own, k); if (v > bv) { bv = v; best = k; } }

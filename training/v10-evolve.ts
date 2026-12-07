@@ -1,6 +1,7 @@
 // v0.10案（試作）：評価関数の数値を，自己対戦で「片付け終わるまでが短くなる」ように調整する（交差エントロピー法．v09-evolve と同じ方式）
 //   npx tsx training/v10-evolve.ts 名前 [世代の数=15] [1世代の候補の数=30] [候補1つあたりの試合数=40]
-//   環境変数：PLIES（読みの深さ．既定2），INIT（はじめの数値の JSON．既定は手で置いた値），SIGMA（はじめのばらつき．既定0.35），FIX（調整しない数値の名前．コンマ区切り），JOBS（並列数．既定6）
+//   環境変数：PLIES（読みの深さ．既定2），INIT（はじめの数値の JSON．既定は手で置いた値），SIGMA（はじめのばらつき．既定0.35），FIX（調整しない数値の名前．コンマ区切り），JOBS（並列数．既定6），
+//             RULES（ルールの切り替えの JSON．例 '{"walls":true}'．壁ありなら結果を src/v10/params-walls.json に写して使う）
 //   各世代：今の平均のまわりに候補をばらまく（対数の目盛り）→ 全候補を同じ試合の組で測る → 上位を集めて平均とばらつきを更新
 //   測り方：全員が同じ数値で，全員が終えるまで打つ（CAP ラウンドで打ち切り）．片付け終えたラウンドの平均（小さいほど良い）
 //   結果：training/v10-runs/名前/（log.txt・params_世代.json・params.json）
@@ -22,7 +23,8 @@ const rand = () => { rs = (rs + 0x6d2b79f5) | 0; let t = rs; t = Math.imul(t ^ (
 const gauss = () => Math.sqrt(-2 * Math.log(1 - rand())) * Math.cos(2 * Math.PI * rand());
 const seedsFor = (gen: number, n: number) => Array.from({ length: n }, (_, i) => (gen * 100003 + i * 7919 + 17) | 0);
 const players = [4, 3, 4, 2];
-const evalJob = (params: Params, seeds: number[]): Job => ({ type: 'eval', params, seeds, players, plies: PLIES, cap: CAP });
+const RULES = process.env.RULES ? JSON.parse(process.env.RULES) : undefined;
+const evalJob = (params: Params, seeds: number[]): Job => ({ type: 'eval', params, seeds, players, plies: PLIES, cap: CAP, rules: RULES });
 const NAMES = PARAM_NAMES;
 const toParams = (mu: number[]): Params => Object.fromEntries(NAMES.map((k, i) => [k, +Math.exp(mu[i]).toPrecision(4)]));
 

@@ -7,7 +7,8 @@ import { ARROW, COLORS, COLOR_ORDER, Color, Dir, FAVS, KIND_ORDER, Kind, MARKET_
 import { MAX_SEATS, RoomInfo, ServerMsg, roomPath } from './protocol';
 import {
   ALL_OUT_BONUS, Action, BUY_ROW, COUNT_COL, DEFAULT_RULES, Fx, Player, Pos, REMOVE_ROW, SIZE, Side, State, Tile, allOut, applyAction, backUsable, canDraw,
-  canDropStopper, canPickDiscard, favChoices, fxAt, hereFx, mustDraw, newGame, openDirs, ownedTiles, printedFx, removable, samePos, seatBonusOf, step,
+  canDropStopper, canPass, canPickDiscard, favChoices, fxAt, hereFx, inBoard, isInitial, isWall, mustDraw, newGame, openDirs, ownedTiles, printedFx, removable, samePos, seatBonusOf, step,
+  wallCells, wallSpot,
 } from './engine';
 import { BOT_LABELS, DEFAULT_BOT, chooseAction } from './bot';
 import { randomSeed } from '../engine/rng';
@@ -27,13 +28,19 @@ const sel = { buy: [] as Kind[], remove: new Set<number>() };
 const clearSel = () => { sel.buy = []; sel.remove.clear(); };
 /** ★を選ぶ画面を開いているか */
 let declaring = false;
+/** 壁：パスして取り除く壁を選んでいるか */
+let passing = false;
 let helpOpen = false;
 let localBots = 3;
 /** ボットの手番を見せる速さ（?speed=4 で4倍．動作確認用） */
 const BOT_SPEED = Math.max(0.25, +(new URLSearchParams(location.search).get('speed') ?? 1) || 1);
 const regroupOn = () => store.get('regroup') !== 'off';
+/** 壁のルール（既定はなし） */
+const wallsOn = () => store.get('walls') === 'on';
+/** いまの卓（始まる前は開始画面の切り替え）で壁のルールが有効か */
+const wallsActive = () => (s ? s.rules.walls : wallsOn());
 const localSetup = (name: string) => [{ name }, ...Array.from({ length: localBots }, (_, i) => ({ name: `${BOT_LABELS[DEFAULT_BOT]}${i + 1}`, isBot: true, botType: DEFAULT_BOT }))];
-const startLocal = (name: string) => { s = newGame(localSetup(name), randomSeed(), { regroup: regroupOn() }); clearSel(); declaring = false; };
+const startLocal = (name: string, walls = wallsOn()) => { s = newGame(localSetup(name), randomSeed(), { regroup: regroupOn(), walls }); clearSel(); declaring = false; passing = false; };
 
 const esc = (t: string) => t.replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]!));
 
@@ -98,6 +105,28 @@ const fxWord = (fx: Fx) => `${fx.kind === 'buy' ? '額' : '量'}${fx.amount}・$
 const hesLeft = (p: Player) => ownedTiles(p).filter(c => c.kind === 'HES').length;
 /** 袋から引いたためらいを置いたら止まるか（決心・勢いが効いていなければ止まる） */
 const hesStops = (p: Player) => !p.passAll && p.passLeft <= 0;
+/** 壁：START の上も右も壁で，どこにも進めない */
+const sealed = (p: Player) => isWall(p, { x: 1, y: 0 }) && isWall(p, { x: 0, y: 1 });
+/** マスの呼び方（START から右へ・上へ何マスか） */
+const cellName = (pos: Pos) => `${pos.x ? `→${pos.x}` : ''}${pos.x && pos.y ? ' ' : ''}${pos.y ? `↑${pos.y}` : ''}` || 'START';
+/** その向きに進めない理由（進めるなら空） */
+const blockedBy = (p: Player, from: Pos, dir: Dir) => { const n = step(from, dir); return !inBoard(n) ? '盤の端' : isWall(p, n) ? '壁' : ''; };
+/** 壁：いま止まって初期タイルを排除したら，黒いタイルを置くマスの言い方 */
+function wallSpotText(p: Player): string {
+  const spot = wallSpot(p);
+  if (samePos(spot, p.pos)) return '止まったマス';
+  return `START の${spot.x ? '右' : '上'}のマス${isWall(p, spot) ? '（すでに壁．重ねる）' : ''}`;
+}
+/** 最後に置いたタイルが，進めずにその場に残ったときの理由の1行（動かないタイルは除く） */
+function stuckNote(p: Player): string {
+  const last = p.placed[p.placed.length - 1];
+  if (!last || !samePos(last.pos, p.pos)) return '';
+  const d = TILES[last.kind];
+  if (!d.dirs.length) return '';
+  const why = [...new Set(d.dirs.map(dir => blockedBy(p, last.pos, dir)).filter(Boolean))];
+  if (!why.length) return '';
+  return `${d.name}（${dirsText(d.dirs)}）は，${why.join('と')}に向かうので進めません．置くだけで動きませんでした`;
+}
 /** 持ち物を派の色ごとに数える（初期のタイルは数えない） */
 function colorCounts(p: Player): Record<Color, number> {
   const n: Record<Color, number> = { gray: 0, orange: 0, blue: 0, green: 0, red: 0 };
@@ -125,6 +154,7 @@ interface TileOpt { side?: 'front' | 'back'; cls?: string; attr?: string; seq?: 
  */
 function tileHTML(kind: Kind, o: TileOpt = {}): string {
   const d = TILES[kind];
+  const bb = wallsActive() && isInitial(kind) ? 'bb' : '';
   const common = `data-k="${kind}" ${o.attr ?? ''} ${o.style ? `style="${o.style}"` : ''}`;
   const cnt = (o.count ?? 0) > 1 ? `<span class="cnt">×${o.count}</span>` : '';
   if (d.perm) return `<div class="tile k-perm c-${d.color} ${o.cls ?? ''}" ${common}><span class="star">★</span>${bigHTML(d.face ?? [])}<span class="nm">${d.name}</span>${cnt}</div>`;
@@ -133,7 +163,7 @@ function tileHTML(kind: Kind, o: TileOpt = {}): string {
   if (o.side === 'back' && d.back) return `<div class="tile k-back c-${d.color} ${o.cls ?? ''}" ${common}>${band}<span class="body"><i class="ura">裏</i>${bigHTML(d.back.lines)}</span>${cnt}</div>`;
   const arrows = d.dirs.length ? `<span class="arrows n${d.dirs.length}">${d.dirs.map(x => ARW[x]).join('<i class="or">か</i>')}</span>` : '';
   const mid = d.face ? `<span class="fe ${kind === 'HES' ? 'stop' : ''}">${bigHTML(d.face)}</span>` : d.back ? `<span class="bk"><i class="ura">裏</i>${bigHTML(d.back.lines)}</span>` : `<span class="nm">${d.name}</span>`;
-  return `<div class="tile k-front c-${d.color} ${d.face || d.back ? '' : 'plain'} ${o.on ? 'on2' : ''} ${o.cls ?? ''}" ${common}>${band}<span class="body">${arrows}${mid}</span>${cnt}</div>`;
+  return `<div class="tile k-front c-${d.color} ${d.face || d.back ? '' : 'plain'} ${o.on ? 'on2' : ''} ${bb} ${o.cls ?? ''}" ${common}>${band}<span class="body">${arrows}${mid}</span>${cnt}</div>`;
 }
 
 const frontText = (kind: Kind) => {
@@ -144,7 +174,7 @@ const frontText = (kind: Kind) => {
 const tileText = (kind: Kind): string => {
   const d = TILES[kind];
   if (d.perm) return d.note ?? '';
-  return `${frontText(kind)}／${d.back ? `裏：${d.back.text}${d.back.purgeOnly ? '（宣言のあとだけ使える）' : ''}` : '裏なし'}`;
+  return `${frontText(kind)}／${d.back ? `裏：${d.back.text}${d.back.purgeOnly ? '（宣言のあとだけ使える）' : ''}` : wallsActive() && isInitial(kind) ? '裏は黒：排除すると，その手番に止まったマスに残って壁になる' : '裏なし'}`;
 };
 
 /** 効果つきの説明カード（開始画面・タップで出る説明） */
@@ -177,7 +207,7 @@ const LOGO = [...'ミニマリスト'].map((ch, i) => `<i style="font-weight:${[
 const logoHTML = (cls = '') => `<b class="logo ${cls}" aria-label="ミニマリスト">${LOGO}<span>${VERSION}</span></b>`;
 
 function rulesHTML(): string {
-  const r = s?.rules ?? { ...DEFAULT_RULES, regroup: regroupOn() };
+  const r = s?.rules ?? { ...DEFAULT_RULES, regroup: regroupOn(), walls: wallsOn() };
   const bag = STARTING_BAG.map(([k, n]) => `${TILES[k].name}${n}`).join('・');
   const bonus = [2, 3].map(i => seatBonusOf(i, 4));
   return `<div class="rulebox">
@@ -191,6 +221,10 @@ function rulesHTML(): string {
         <ul>${COLOR_ORDER.filter(c => c !== 'gray').map(c => `<li><b class="tc c-${c}">${COLORS[c].name}・${COLORS[c].school}</b>　${COLORS[c].how}</li>`).join('')}</ul></li>
       <li><b>全部出し</b>：止めたときに袋も捨て山も空（持ち物を全部並べた手番）なら，量 +${ALL_OUT_BONUS}．止められたためらいも捨てられます</li>
       <li><b>仕切り直し</b>${r.regroup ? '' : '（この卓では無し）'}：何も取得も排除もしなかった手番のあと，次の手番の初めに袋から1枚引いて手札に持ちます．手札は手番中いつでも出せて，手札から出したためらいでは止まりません</li>
+      ${r.walls ? `<li><b>壁</b>（この卓ではあり）：初期のタイル（${STARTING_BAG.map(x => TILES[x[0]].name).join('・')}）は裏が黒．排除すると，黒い面にして<b>その手番に止まったマス</b>に置きます．そのマスは<b>壁</b>になり，次の手番から入れません（盤の端と同じ．壁に向かうタイルは置くだけで動かない）
+        <ul><li>同じ手番に排除した初期タイルは，同じマスに重ねます（手放すで捨て山から排除した分も）．買ったタイルは壁になりません</li>
+        <li>START で止まって排除したら，START の右のマスに置きます（すでに壁なら上．両方壁なら右に重ねる）</li>
+        <li>自分の手番の初め（引く前）に<b>パス</b>すると，壁のタイルを1枚取り除けます．その手番はそれで終わりです</li></ul></li>` : ''}
       <li>手番の終わりに，盤・脇・手札のタイルは捨て山へ．袋が空になったら捨て山を袋に戻します</li>
       <li>だれかが片付けを終えたら，そのラウンドの終わりで終了．同じラウンドに複数いたら，排除した枚数が多い人．${r.maxRounds}ラウンド目の終わりまでにだれも終えなければ，残りの枚数が少ない人の勝ち</li>
       ${bonus.some(Boolean) ? `<li>4人で遊ぶときは，後手の初手のおまけがあります：3番手は額 +${bonus[0]}，4番手は額 +${bonus[1]}（最初の手番だけ）</li>` : ''}
@@ -200,7 +234,9 @@ function rulesHTML(): string {
 const tileListHTML = () => `<div class="grid">${[...STARTING_BAG.map(x => x[0]), ...MARKET_TILES, ...FAVS].map(k => infoHTML(k, '', STARTING_BAG.find(x => x[0] === k)?.[1] ?? 0)).join('')}</div>`;
 
 const regroupToggleHTML = (id: string) => `<label class="toggle" title="何も取得も排除もしなかった手番のあと，次の手番の初めに袋から1枚引いて手札に持つ（この試作で足した保証）．あり・なしを比べられます">
-  <input type="checkbox" id="${id}" ${regroupOn() ? 'checked' : ''}><span><b>仕切り直し</b>　何も得られなかった手番のあと，次の手番は手札+1</span></label>`;
+  <input type="checkbox" id="${id}" ${regroupOn() ? 'checked' : ''}><span><b>仕切り直し</b>　何も得られなかった手番のあと，次の手番は手札+1</span></label>
+  <label class="toggle" title="排除した初期タイルを，黒い面にして，その手番に止まったマスに置く．そのマスは壁になって入れなくなる．手番をパスすると壁のタイルを1枚取り除ける（試しのルール）">
+  <input type="checkbox" id="walls" ${wallsOn() ? 'checked' : ''}><span><b>壁</b>　捨てた初期タイルが，止まったマスに壁として残る</span></label>`;
 
 // ---- 待合室 ----
 
@@ -252,7 +288,7 @@ function lobby() {
   app.querySelector<HTMLButtonElement>('#copy')?.addEventListener('click', () => navigator.clipboard?.writeText(link));
   app.querySelector<HTMLButtonElement>('#addBot')?.addEventListener('click', () => send({ t: 'addBot' }));
   app.querySelectorAll<HTMLButtonElement>('[data-remove]').forEach(b => b.onclick = () => send({ t: 'removeSeat', seat: +b.dataset.remove! }));
-  app.querySelector<HTMLButtonElement>('#start')?.addEventListener('click', () => send({ t: 'start', rules: { regroup: regroupOn() } }));
+  app.querySelector<HTMLButtonElement>('#start')?.addEventListener('click', () => send({ t: 'start', rules: { regroup: regroupOn(), walls: wallsOn() } }));
 }
 
 function bindBack() {
@@ -261,6 +297,13 @@ function bindBack() {
 function bindRegroup() {
   const el = app.querySelector<HTMLInputElement>('#regroup');
   if (el) el.onchange = () => store.set('regroup', el.checked ? 'on' : 'off');
+  const w = app.querySelector<HTMLInputElement>('#walls');
+  if (w) w.onchange = () => {
+    store.set('walls', w.checked ? 'on' : 'off');
+    // 遊び方とタイルの一覧（初期タイルの黒い印）だけ描き直す．名前の入力などはそのまま
+    app.querySelectorAll('.setup .rulebox').forEach(el => { el.outerHTML = rulesHTML(); });
+    app.querySelectorAll('.setup .fold > .grid').forEach(el => { el.outerHTML = tileListHTML(); });
+  };
 }
 
 // ---- 開始画面 ----
@@ -329,7 +372,12 @@ function boardHTML(p: Player, mine: boolean, flip: boolean): string {
   lastTopId = newest?.id ?? 0;
   const unit = unitOf(p.side);
   const rows = p.side === 'want' ? BUY_ROW : REMOVE_ROW;
-  let h = `<div class="board ${p.side} ${flip ? 'flipin' : ''}">`;
+  // 壁（捨欲の面だけ）：黒いタイルのあるマス．止まったあとは，これから壁になるマスを予告する．パスのときは取り除く壁を選べる
+  const walls = st.rules.walls && p.side === 'purge' ? wallCells(p) : [];
+  const newWalls = mine && st.turn === 'resolve' ? pendingWalls(p) : 0;
+  const spot = newWalls ? wallSpot(p) : null;
+  const passPick = mine && passing;
+  let h = `<div class="board ${p.side} ${flip ? 'flipin' : ''} ${passPick ? 'passing' : ''}">`;
   for (let y = SIZE - 1; y >= 0; y--) {
     h += `<div class="rowh ${active && p.pos.y === y ? 'on' : ''}" title="${sideName(p.side)}${y}の段：ここで止まると${unit}${rows[y]}"><small>${unit}</small><b>${rows[y]}</b></div>`;
     for (let x = 0; x < SIZE; x++) {
@@ -339,22 +387,35 @@ function boardHTML(p: Player, mine: boolean, flip: boolean): string {
       const pick = picks.find(c => samePos(c.pos, pos));
       const band = active && !here && (p.pos.x === x || p.pos.y === y);
       const pf = printedFx(p.side, pos);
-      const cls = ['cell', here ? 'here' : '', pick ? 'pick' : '', band ? 'band' : '', x === 0 && y === 0 ? 'start' : ''].join(' ');
+      const wall = walls.find(w => samePos(w.pos, pos));
+      const pv = !!spot && samePos(spot, pos);
+      const cls = ['cell', here ? 'here' : '', pick ? 'pick' : '', band ? 'band' : '', x === 0 && y === 0 ? 'start' : '', wall ? 'wall' : '', pv ? 'wallpv' : '', wall && passPick ? 'passpick' : ''].join(' ');
+      const wallNames = wall ? p.walls.filter(w => samePos(w.pos, pos)).map(w => TILES[w.kind].name).join('・') : '';
+      const title = wall ? `壁：排除した初期タイル（${wallNames}）が黒い面で残っている．ここには入れない（盤の端と同じ）．手番の初めにパスすると，1枚取り除ける`
+        : `${x === 0 && y === 0 ? 'START：毎手番ここから．' : ''}ここで止まると${fxWord(pf)}`;
       const tiles = stack.slice(-3).map((c, i, a) => tileHTML(c.kind, {
         seq: p.placed.indexOf(c) + 1, on: c.on, style: `--d:${a.length - 1 - i}`,
         cls: `${isNew && c === newest ? 'new' : ''} ${c.id === p.stoppedBy ? 'stopper' : ''} ${c.fromHand ? 'fromhand' : ''}`,
       })).join('');
-      const pv = pick ? fxAt(p, pick.pos) : null;
-      h += `<div class="${cls}" style="--v:${((x + y) / (2 * (SIZE - 1))).toFixed(2)}" ${pick ? `data-dir="${pick.dir}"` : ''} ${stack.length ? '' : `title="${x === 0 && y === 0 ? 'START：毎手番ここから．' : ''}ここで止まると${fxWord(pf)}"`}>
+      const dest = pick ? fxAt(p, pick.pos) : null;
+      h += `<div class="${cls}" style="--v:${((x + y) / (2 * (SIZE - 1))).toFixed(2)}" ${pick ? `data-dir="${pick.dir}"` : ''} ${wall && passPick ? `data-pass="${x},${y}"` : ''} ${stack.length ? '' : `title="${title}"`}>
         ${x === 0 && y === 0 && !stack.length ? '<span class="st">START</span>' : ''}${tiles}
+        ${wall ? `<span class="walltile"><i>壁</i>${wall.n > 1 ? `<b>×${wall.n}</b>` : ''}</span>` : ''}
         ${stack.length > 1 ? `<span class="stk">${stack.length}枚</span>` : ''}
         ${here ? `<span class="herebadge">${st.turn === 'resolve' ? '止まった' : 'いまここ'}</span>` : ''}
-        ${pick && pv ? `<span class="pickpv"><b>${ARROW[pick.dir]}</b>${unit}${pv.amount}・${stopsThere ? 1 : pv.count}枚</span>` : ''}</div>`;
+        ${pv ? `<span class="wallpvtag">壁になる${newWalls > 1 ? ` ×${newWalls}` : ''}</span>` : ''}
+        ${pick && dest ? `<span class="pickpv"><b>${ARROW[pick.dir]}</b>${unit}${dest.amount}・${stopsThere ? 1 : dest.count}枚</span>` : ''}</div>`;
     }
   }
   h += `<div class="corner"><span>${sideName(p.side)}↑</span><span>${p.side === 'want' ? '衝動' : '理性'}→</span></div>`;
   for (let x = 0; x < SIZE; x++) h += `<div class="colh ${active && p.pos.x === x ? 'on' : ''}" title="${p.side === 'want' ? '衝動' : '理性'}${x}の列：ここで止まると${COUNT_COL[x]}枚まで"><b>${COUNT_COL[x]}</b><small>枚</small></div>`;
   return h + '</div>';
+}
+
+/** 壁：いまの選び方で手番を終えると，黒い面で置くことになる枚数（手放すで排除した分＋選んでいる初期タイル） */
+function pendingWalls(p: Player): number {
+  if (!s!.rules.walls || p.side !== 'purge') return 0;
+  return p.wallDebt.length + [...p.placed, ...p.discard].filter(c => sel.remove.has(c.id) && isInitial(c.kind)).length;
 }
 
 /** この手番に効いている効果 */
@@ -428,7 +489,7 @@ function turnLine(): string {
   if (st.phase === 'over') return `<div class="turnline over"><b>ゲーム終了</b>${last}</div>`;
   const p = cur();
   const face = `<span class="facetag ${p.side}">${sideName(p.side)}の面</span>`;
-  if (st.current === me) return `<div class="turnline mine"><b>あなたの番</b>${face}<small>${p.canDeclare ? '宣言するか，タイルを引く' : TURN_TEXT[st.turn]}</small>${last}</div>`;
+  if (st.current === me) return `<div class="turnline mine"><b>あなたの番</b>${face}<small>${passing ? '取り除く壁を選ぶ' : p.canDeclare ? '宣言するか，タイルを引く' : canPass(st, p) ? 'タイルを引くか，パスして壁を取り除く' : TURN_TEXT[st.turn]}</small>${last}</div>`;
   return `<div class="turnline"><b><span class="dot p${st.current}"></span>${esc(p.name)}の番</b>${face}<small>${me >= 0 ? `あなたの番まであと${(me - st.current + st.players.length) % st.players.length}人` : '観戦中'}</small>${last}</div>`;
 }
 
@@ -437,7 +498,7 @@ function seatsHTML(): string {
   return `<div class="seats">${st.players.map((q, i) => `<div class="seat ${q.side} ${i === st.current && st.phase === 'play' ? 'now' : ''} ${i === me ? 'you' : ''}" data-seat="${i}">
     <div class="s1"><span class="dot p${i}"></span><b>${esc(q.name)}</b>${q.finished ? '<i class="fin">片付いた</i>' : ''}${st.winners.includes(i) ? '<i class="fin win">勝ち</i>' : ''}
       <span class="facetag ${q.side}">${sideName(q.side)}${q.perms.length ? `<i>★${q.perms.map(k => TILES[k].name).join('・')}</i>` : ''}</span></div>
-    <div class="s2"><span data-s="持"><i>持ち物</i><b>${ownedTiles(q).length}</b></span><span class="hes" data-s="た"><i>ためらい</i><b>${hesLeft(q)}</b></span>${q.side === 'purge' ? `<span data-s="除"><i>排除</i><b>${q.removed}</b></span>` : ''}${q.regroup ? '<span class="rg" title="仕切り直し：前の手番に何も得られなかったので，次の手番の初めに1枚引いて手札に持つ">次 手札+1</span>' : ''}</div></div>`).join('')}</div>`;
+    <div class="s2"><span data-s="持"><i>持ち物</i><b>${ownedTiles(q).length}</b></span><span class="hes" data-s="た"><i>ためらい</i><b>${hesLeft(q)}</b></span>${q.side === 'purge' ? `<span data-s="除"><i>排除</i><b>${q.removed}</b></span>` : ''}${st.rules.walls && q.walls.length ? `<span class="wl ${sealed(q) ? 'sealed' : ''}" data-s="壁" title="壁：排除した初期タイルが残って，入れなくなったマスの数${sealed(q) ? '．START の上も右も壁で，どこにも進めない' : ''}"><i>壁</i><b>${wallCells(q).length}</b></span>` : ''}${q.regroup ? '<span class="rg" title="仕切り直し：前の手番に何も得られなかったので，次の手番の初めに1枚引いて手札に持つ">次 手札+1</span>' : ''}</div></div>`).join('')}</div>`;
 }
 
 let scrollKey = '';
@@ -462,14 +523,15 @@ const closeTip = () => { tipEl?.remove(); tipEl = null; tipKey = ''; };
 function seatTipHTML(i: number): string {
   const st = s!, q = st.players[i];
   return `<div class="th"><span class="dot p${i}"></span><b>${esc(q.name)}</b>${i === me ? '（あなた）' : ''}　<span class="facetag ${q.side}">${sideName(q.side)}の面</span>${q.declaredRound ? `　${q.declaredRound}ラウンド目に宣言` : ''}</div>
-    <div>持ち物 <b>${ownedTiles(q).length}</b>枚（ためらい ${hesLeft(q)}）・排除 <b>${q.removed}</b>枚　${colorsHTML(q)}</div>
+    <div>持ち物 <b>${ownedTiles(q).length}</b>枚（ためらい ${hesLeft(q)}）・排除 <b>${q.removed}</b>枚${st.rules.walls && q.side === 'purge' ? `・壁 <b>${wallCells(q).length}</b>マス（${q.walls.length}枚）` : ''}　${colorsHTML(q)}</div>
+    ${st.rules.walls && q.walls.length ? `<div class="tl"><b>壁のマス</b>：${wallCells(q).map(w => `${cellName(w.pos)}${w.n > 1 ? `（${w.n}枚）` : ''}`).join('／')}${sealed(q) ? '　<b class="warn">START の上も右も壁</b>' : ''}</div>` : ''}
     <div class="chips">${chipsHTML(ownedTiles(q))}</div>
     ${q.regroup ? '<div class="tl"><b>仕切り直し</b>：前の手番に何も得られなかったので，次の手番の初めに1枚引いて手札に持つ</div>' : ''}
     ${q.perms.map(k => `<div class="tl"><b class="tc c-${TILES[k].color}">★${TILES[k].name}</b>：${esc(TILES[k].note ?? '')}</div>`).join('')}`;
 }
 
 function tipFor(target: Element): { key: string; html: string } | null {
-  if (target.closest('button, a, input, select, summary, label, [data-dir], [data-rm], [data-play], [data-letgo], [data-fav], .tip, .modal')) return null;
+  if (target.closest('button, a, input, select, summary, label, [data-dir], [data-rm], [data-play], [data-letgo], [data-fav], [data-pass], .tip, .modal')) return null;
   const tile = target.closest<HTMLElement>('.tile[data-k]');
   if (tile) {
     const kind = tile.dataset.k as Kind;
@@ -531,6 +593,7 @@ function render() {
   const scene = `${st.round}-${st.current}-${st.turn}-${st.phase}`;
   if (scene !== lastScene) { sheetMin = false; clearSel(); }
   if (!(mine && st.turn === 'move' && p.canDeclare)) declaring = false;
+  if (!(mine && canPass(st, p))) passing = false;
   const declared = newlyDeclared(st);
   // スマホ：引く・止める・面と向きの選択は盤の下．一覧から選ぶ場面（★選び・手放す・止まったあと）は下から出るパネル
   const sheet = mine && (declaring || st.turn === 'letgo' || st.turn === 'resolve');
@@ -598,7 +661,8 @@ function resultHTML(): string {
     <div class="finalall">${order.map(({ q, i }) => `<div class="fin ${st.winners.includes(i) ? 'win' : ''}">
       <div class="fh"><span class="dot p${i}"></span><b>${esc(q.name)}</b>${i === me ? '（あなた）' : ''}${q.finished ? '<i class="fin-tag">片付いた</i>' : ''}
         <span class="fnum"><small>残り</small><b>${ownedTiles(q).length}</b></span><span class="fnum"><small>排除</small><b>${q.removed}</b></span><span class="fnum"><small>取得</small><b>${q.bought}</b></span>
-        <span class="fnum"><small>宣言</small><b>${q.declaredRound ?? '—'}</b><small>${q.declaredRound ? 'ラウンド目' : ''}</small></span></div>
+        <span class="fnum"><small>宣言</small><b>${q.declaredRound ?? '—'}</b><small>${q.declaredRound ? 'ラウンド目' : ''}</small></span>
+        ${st.rules.walls ? `<span class="fnum"><small>壁</small><b>${wallCells(q).length}</b><small>マス</small></span>` : ''}</div>
       ${q.perms.map(k => `<div class="fl"><span class="muted">★</span><div class="favrow">${tileHTML(k)}<span class="fnote"><b class="tc c-${TILES[k].color}">★${TILES[k].name}</b>　${esc(TILES[k].note ?? '')}</span></div></div>`).join('')}
       ${ownedTiles(q).length ? `<div class="fl"><span class="muted">残り</span><div class="chips">${chipsHTML(ownedTiles(q))}</div></div>` : ''}
       <div class="fl"><span class="muted">排除</span><div class="chips">${chipsHTML(q.gone)}</div></div></div>`).join('')}</div></div>`;
@@ -620,6 +684,17 @@ function declareHTML(p: Player): string {
     <button id="declareCancel">やめる（まだ買い物を続ける）</button></div>`;
 }
 
+/** 壁：パスして取り除く壁を選ぶ画面（盤の壁のマスをタップしても選べる） */
+function passHTML(p: Player): string {
+  const cells = wallCells(p);
+  const shut = sealed(p);
+  const opens = (pos: Pos) => (shut && pos.x + pos.y === 1 ? '　START から出られるようになる' : '');
+  return `<div class="passbox">
+    <p class="plead"><b>パス</b>　壁のタイルを1枚取り除いて，<b>この手番を終えます</b>（タイルは引かない）${cells.length > 1 ? '．取り除く壁を，盤か下のボタンで選んでください' : ''}</p>
+    <div class="passlist">${cells.map(w => `<button class="passcell" data-pass="${w.pos.x},${w.pos.y}"><i class="wsw"></i><b>${cellName(w.pos)}</b><small>${w.n > 1 ? `${w.n}枚重なっている．1枚取り除いても壁のまま` : `取り除くとマスが空く${opens(w.pos)}`}</small></button>`).join('')}</div>
+    <button id="passCancel">やめる（タイルを引く）</button></div>`;
+}
+
 function controlsHTML(): string {
   const st = s!;
   if (st.phase === 'over') {
@@ -629,16 +704,21 @@ function controlsHTML(): string {
   const p = cur();
   if (st.current !== me) return `<p class="wait">${esc(p.name)}が${st.turn === 'resolve' ? '止まりました' : p.canDeclare ? '宣言するか考えています' : '考えています'}…</p>`;
   if (declaring) return declareHTML(p);
+  if (passing) return passHTML(p);
   const here = hereFx(p);
+  const stuck = stuckNote(p);
   switch (st.turn) {
     case 'move': {
       const can = canDraw(p), must = mustDraw(p);
       const lastPlaced = p.placed[p.placed.length - 1];
       const frontOnly = lastPlaced && p.side === 'want' && TILES[lastPlaced.kind].back?.purgeOnly ? `<p class="hint show">${TILES[lastPlaced.kind].name}の裏（${TILES[lastPlaced.kind].back!.short}）は宣言のあとで使えます．いまは表で置きました</p>` : '';
+      const pass = canPass(st, p), shut = pass && sealed(p);
       return `${p.canDeclare ? `<button id="declare" class="declare"><b>ミニマリスト宣言</b><small>盤を裏返して，手放しはじめる（★を1つ選ぶ）</small></button>` : ''}
+        ${shut ? '<p class="why sealedmsg">START の上も右も壁で，どこにも進めません．パスすると壁を1枚取り除けます</p>' : ''}
+        ${pass ? `<button id="pass" class="passbtn ${shut ? 'attn' : ''}"><b>パスして壁を1枚取り除く</b><small>タイルは引かない．この手番はそれで終わり</small></button>` : ''}
         <div class="actrow"><button id="draw" class="primary big" ${can ? '' : 'disabled'}><b>タイルを引く</b><small>袋 ${p.bag.length}${p.bag.length ? '' : can ? '（捨て山を戻す）' : '（もう引けない）'}・ためらい ${p.bag.filter(c => c.kind === 'HES').length}</small></button>
         <button id="stop" class="big stopbtn" ${must ? 'disabled' : ''}><b>ここで止める</b><small>${must ? 'まず1枚引く' : fxWord(here)}</small></button></div>
-        ${frontOnly}${p.hand.length ? '<p class="hint">手札は盤の下からタップで出せます（ためらいも止まらない）</p>' : ''}`;
+        ${frontOnly}${stuck ? `<p class="hint show stuck">${stuck}</p>` : ''}${p.hand.length ? '<p class="hint">手札は盤の下からタップで出せます（ためらいも止まらない）</p>' : ''}`;
     }
     case 'face': {
       const tile = p.pending!, d = TILES[tile.kind];
@@ -647,16 +727,18 @@ function controlsHTML(): string {
       const dest = (dir: Dir) => { const f = fxAt(p, step(p.pos, dir)); return `${unitOf(p.side)}${f.amount}・${stops ? 1 : f.count}枚`; };
       const dirBtns = (attr: string) => (open.length
         ? open.map(dir => `<button ${attr}="${dir}" class="dirbtn"><b>${ARROW[dir]}</b><small>${dest(dir)}</small></button>`).join('')
-        : `<button ${attr}="" class="dirbtn"><b>置く</b><small>${d.dirs.length ? '盤の端で進めない' : '動かない'}</small></button>`);
+        : `<button ${attr}="" class="dirbtn"><b>置く</b><small>${d.dirs.length ? `${[...new Set(d.dirs.map(dir => blockedBy(p, p.pos, dir)).filter(Boolean))].join('と')}で進めない` : '動かない'}</small></button>`);
+      const shutDirs = open.length ? d.dirs.filter(dir => !open.includes(dir)).map(dir => `${ARROW[dir]}は${blockedBy(p, p.pos, dir)}で進めない`).join('．') : '';
       const note = tile.kind !== 'HES' ? '' : tile.fromHand ? '手札から出すので止まらない' : !stops ? (p.passAll ? '勢いで通り抜ける' : '決心で通り抜ける') : `進んだ先で止まる（1枚まで${p.side === 'purge' && !canDropStopper(p) ? '．このためらいは捨てられない' : ''}）`;
       const usable = backUsable(p, tile.kind);
-      return `<div class="facebox"><div class="pend">${tileHTML(tile.kind)}<span><b>${d.name}</b>${tile.fromHand ? '<small>手札から</small>' : ''}${note ? `<em class="${stops ? 'warn' : ''}">${note}</em>` : ''}</span></div>
+      return `<div class="facebox"><div class="pend">${tileHTML(tile.kind)}<span><b>${d.name}</b>${tile.fromHand ? '<small>手札から</small>' : ''}${note ? `<em class="${stops ? 'warn' : ''}">${note}</em>` : ''}${shutDirs ? `<em class="blk">${shutDirs}</em>` : ''}</span></div>
         <div class="faceopts"><div class="fo"><span class="fl">表：盤に置いて進む</span><div class="dirs">${dirBtns('data-dir')}</div></div>
         ${d.back ? `<div class="fo"><span class="fl">裏：脇に置く（動かない）</span><button id="useBack" class="backbtn" ${usable ? '' : 'disabled'}><b>${d.back.short}</b><small>${usable ? esc(d.back.text) : '排除にしか関わらない効果なので，宣言のあとで使えます'}</small></button></div>` : ''}
         ${d.back && usable && p.perms.includes('BOTH') ? `<div class="fo both"><span class="fl">★一石二鳥：裏（${d.back.short}）を使ってから，表で置いて進む</span><div class="dirs">${dirBtns('data-both')}</div></div>` : ''}</div></div>`;
     }
     case 'letgo':
       return `<p><b>手放す</b>　捨て山から排除する1枚を選んでください（重さ・枚数は数えない）</p>
+        ${st.rules.walls ? '<p class="wallnote"><i class="wsw"></i>初期タイル（角が黒いタイル）を選ぶと，この手番に止まったマスに壁として残ります</p>' : ''}
         <div class="chips pickable">${p.discard.map(c => tileHTML(c.kind, { attr: `data-letgo="${c.id}"` })).join('')}</div>
         <button id="letgoSkip" class="big">排除しない</button>`;
     case 'resolve': {
@@ -678,13 +760,19 @@ function controlsHTML(): string {
       const stopperBlocked = p.stoppedBy !== null && !canDropStopper(p);
       const nothing = !pool.length;
       const willRegroup = st.rules.regroup && !p.gained && !sel.remove.size;
+      const nw = pendingWalls(p), where = wallSpotText(p);
+      const wallLine = !st.rules.walls ? '' : nw
+        ? `<p class="wallnote on"><i class="wsw"></i><b>壁 ${nw}枚</b>　${where}が壁になります（次の手番から入れない）${p.wallDebt.length ? `<br><small>手放すで排除した初期タイル ${p.wallDebt.length}枚は，何も選ばなくても置かれます</small>` : ''}</p>`
+        : `<p class="wallnote"><i class="wsw"></i>初期タイル（角が黒いタイル）を捨てると，${where}が壁になります．買ったタイルは壁になりません</p>`;
       return `<p class="rlead"><b>排除</b>するタイルを選んでください（この手番に盤へ置いたタイルから）</p>
         <div class="meters">${meterHTML('重さ', load, here.amount)}${meterHTML('枚数', chosen.length, here.count)}</div>
+        ${stuck ? `<p class="hint show stuck">${stuck}</p>` : ''}
         <div class="chips pickable">${p.placed.map(pick).join('') || '<span class="muted">盤に置いたタイルがありません</span>'}</div>
+        ${wallLine}
         ${stopperBlocked ? '<p class="why">止められたためらいは，この手番には捨てられません</p>' : ''}
         ${p.aside.length ? `<p class="muted small">脇のタイル（${p.aside.map(c => TILES[c.kind].name).join('・')}）は，この手番には排除できません</p>` : ''}
         ${canPickDiscard(p) ? `<p class="small"><b>捨て山からも選べます</b>（${p.trashDay ? 'ゴミの日' : '★大容量ゴミ袋'}．重さ・枚数はふつうどおり）</p><div class="chips pickable">${p.discard.map(pick).join('') || '<span class="muted">捨て山は空です</span>'}</div>` : ''}
-        <button id="resolve" class="primary big wide" ${bad ? 'disabled' : ''}>${sel.remove.size ? `${sel.remove.size}枚排除して手番を終える` : `${nothing ? '捨てられるものが無い．' : '何も捨てずに'}手番を終える${willRegroup ? '（次の手番 手札+1）' : ''}`}</button>`;
+        <button id="resolve" class="primary big wide" ${bad ? 'disabled' : ''}>${sel.remove.size ? `${sel.remove.size}枚排除して手番を終える${nw ? `（壁 ${nw}枚）` : ''}` : `${nothing ? '捨てられるものが無い．' : '何も捨てずに'}手番を終える${nw ? `（壁 ${nw}枚）` : ''}${willRegroup ? '（次の手番 手札+1）' : ''}`}</button>`;
     }
   }
 }
@@ -700,8 +788,8 @@ function bindControls() {
   const each = (x: string, f: (el: HTMLElement) => void) => app.querySelectorAll<HTMLElement>(x).forEach(el => { el.onclick = () => f(el); });
   const dirOf = (v: string | undefined): Dir | null => (v === 'U' || v === 'R' ? v : null);
   q('#again')?.addEventListener('click', () => {
-    if (net) return send({ t: 'restart', rules: { regroup: s?.rules.regroup ?? regroupOn() } });
-    startLocal(s!.players[0].name);
+    if (net) return send({ t: 'restart', rules: { regroup: s?.rules.regroup ?? regroupOn(), walls: s?.rules.walls ?? wallsOn() } });
+    startLocal(s!.players[0].name, s!.rules.walls);
     render();
   });
   q('#tolobby')?.addEventListener('click', () => {
@@ -711,6 +799,9 @@ function bindControls() {
   });
   q('#declare')?.addEventListener('click', () => { declaring = true; sheetMin = false; render(); });
   q('#declareCancel')?.addEventListener('click', () => { declaring = false; render(); });
+  q('#pass')?.addEventListener('click', () => { passing = true; render(); });
+  q('#passCancel')?.addEventListener('click', () => { passing = false; render(); });
+  each('[data-pass]', b => { const [x, y] = b.dataset.pass!.split(',').map(Number); passing = false; act({ type: 'pass', x, y }); });
   each('[data-fav]', b => { declaring = false; act({ type: 'declare', fav: (b.dataset.fav || null) as Kind | null }); });
   q('#draw')?.addEventListener('click', () => act({ type: 'draw' }));
   q('#stop')?.addEventListener('click', () => act({ type: 'stop' }));

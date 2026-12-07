@@ -368,4 +368,19 @@ describe('v0.10 ボット', () => {
       for (const p of s.players) expect(ownedTiles(p).length + p.removed).toBe(12 + p.bought);
     }
   });
+  it('壁ありでも，ボット同士で最後まで進む（規則違反が出ない．壁は初期タイルだけ）', () => {
+    for (const n of [2, 4, 6]) {
+      const s = newGame(Array.from({ length: n }, (_, i) => ({ name: `B${i}`, isBot: true })), 200 + n, { walls: true });
+      let guard = 0, puts = 0;
+      while (s.phase === 'play' && guard++ < 20000) applyAction(s, s.current, chooseAction(s));
+      expect(s.phase).toBe('over');
+      expect(s.winners.length).toBeGreaterThan(0);
+      for (const p of s.players) {
+        expect(ownedTiles(p).length + p.removed).toBe(12 + p.bought);
+        expect(p.walls.every(w => ['WANT', 'JUNK', 'DOUBT', 'HES'].includes(w.kind) && !(w.pos.x === 0 && w.pos.y === 0))).toBe(true);
+        puts += p.walls.length;
+      }
+      expect(puts).toBeGreaterThan(0);
+    }
+  });
 });

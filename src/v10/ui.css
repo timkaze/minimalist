@@ -400,3 +400,48 @@ button.backbtn:disabled { background: var(--ura-pale); color: var(--ura); opacit
   .over .first { height: auto; min-height: 100dvh; } .over .stage { flex: none; }
   .setup { padding: 22px 12px 50px; }
 }
+
+/* ---- 壁（試しのルール）：排除した初期タイルが，黒い面で止まったマスに残る．そのマスには入れない ---- */
+/* 初期タイルは裏が黒い：右下の角を黒く折り返して見せる */
+.tile.bb::after { content: ''; position: absolute; right: 0; bottom: 0; width: .95em; height: .95em; background: linear-gradient(135deg, transparent 50%, var(--ink) 50%); pointer-events: none; }
+.toggle + .toggle { margin-top: 4px; }
+/* 盤の上の壁：黒いタイル．余白の多い捨欲の面に，重い物が居座っている */
+.board.purge .cell.wall { background: #dbe3df; }
+.walltile { position: absolute; inset: 8cqmin; z-index: 1; display: grid; place-items: center; border-radius: 11%; background: var(--ink); color: #fff; box-shadow: inset 0 0 0 1px #ffffff2e, 0 .1em .3em #1e2b2a59; }
+.walltile i { font-style: normal; font-size: 30cqmin; font-weight: 300; line-height: 1; opacity: .8; }
+.walltile b { position: absolute; right: 6cqmin; bottom: 5cqmin; font-size: 17cqmin; font-weight: 900; line-height: 1; padding: 2cqmin 5cqmin; border-radius: 6cqmin; background: #fff; color: var(--ink); }
+/* 止まったあと：これから壁になるマスの予告 */
+.cell.wallpv { z-index: 4; }
+.cell.wallpv::before { content: ''; position: absolute; inset: 2px; z-index: 4; border-radius: 8px; border: 2px dashed var(--ink); background: repeating-linear-gradient(135deg, #1e2b2a1c 0 4px, transparent 4px 9px); pointer-events: none; }
+.wallpvtag { position: absolute; left: 50%; bottom: -8px; transform: translateX(-50%); z-index: 6; white-space: nowrap; font-size: 10px; font-weight: 800; line-height: 1.5; padding: 0 7px; border-radius: 8px; background: var(--ink); color: #fff; pointer-events: none; }
+/* パス：取り除く壁を選ぶ */
+.board.passing .cell.passpick { cursor: pointer; z-index: 3; }
+.board.passing .cell.passpick .walltile { box-shadow: 0 0 0 3px var(--pop), 0 .1em .3em #1e2b2a59; animation: wallpick 1.1s ease-in-out infinite; }
+@keyframes wallpick { 50% { scale: .9; } }
+button.passbtn { display: flex; flex-direction: column; align-items: center; width: 100%; margin-bottom: 10px; padding: 7px 12px; border-radius: 12px; line-height: 1.4; }
+button.passbtn b { font-size: 15px; font-weight: 800; } button.passbtn small { font-size: 11px; }
+button.passbtn.attn { background: var(--ink); color: #fff; box-shadow: 0 0 0 3px var(--pop); } button.passbtn.attn small { color: #ffffffcc; }
+button.passbtn.attn:hover:not(:disabled) { background: #2d3f3d; }
+.sealedmsg { margin: 0 0 10px; }
+.wsw { display: inline-block; flex: none; width: 13px; height: 13px; margin-right: 6px; border-radius: 3px; background: var(--ink); vertical-align: -2px; }
+.passbox .plead { margin-bottom: 8px; }
+.passlist { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 8px; margin-bottom: 10px; }
+button.passcell { display: grid; grid-template-columns: auto minmax(0, 1fr); column-gap: 10px; align-items: center; text-align: left; padding: 8px 12px; border-radius: 12px; line-height: 1.35; }
+button.passcell .wsw { grid-row: 1 / span 2; width: 28px; height: 28px; margin: 0; border-radius: 5px; }
+button.passcell b { font-size: 17px; font-weight: 900; white-space: nowrap; } button.passcell small { font-size: 11px; }
+/* 排除の場面：初期タイルを捨てると壁になる */
+.wallnote { font-size: 12px; line-height: 1.5; color: var(--ink2); margin: -2px 0 10px; }
+.wallnote.on { color: var(--ink); background: #1e2b2a0f; border-left: 4px solid var(--ink); border-radius: 6px; padding: 6px 10px; } .wallnote.on b { font-weight: 900; }
+.panel .hint.stuck { margin: 0 0 8px; color: var(--pop); font-weight: 700; }
+.pend em.blk { color: var(--ink2); }
+.seat .s2 .wl.sealed, .seat .s2 .wl.sealed b { color: var(--pop); }
+@media (max-width: 640px) {
+  .wallpvtag { font-size: 9px; bottom: -6px; padding: 0 5px; }
+  button.passbtn { margin-bottom: 6px; padding: 4px 10px 5px; line-height: 1.3; } button.passbtn b { font-size: 14px; } button.passbtn small { font-size: 10px; }
+  .sealedmsg { margin: 0 0 5px; font-size: 11px; }
+  .passbox .plead { font-size: 12px; margin-bottom: 6px; }
+  .passlist { display: flex; overflow-x: auto; gap: 6px; margin-bottom: 6px; padding: 2px; }
+  button.passcell { flex: 0 0 auto; padding: 5px 9px; column-gap: 7px; } button.passcell .wsw { width: 22px; height: 22px; } button.passcell b { font-size: 15px; }
+  button.passcell small { max-width: 11em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .wallnote { font-size: 11px; margin-bottom: 8px; }
+}

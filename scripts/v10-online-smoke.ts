@@ -1,4 +1,5 @@
-// v0.10案（宣言版・試作）のオンライン対戦の通し確認：npx tsx scripts/v10-online-smoke.ts [http://localhost:8799]
+// v0.10案（宣言版・試作）のオンライン対戦の通し確認：npx tsx scripts/v10-online-smoke.ts [http://localhost:8799] [walls]
+//   2つ目に walls と書くと，壁ありで始める
 // 2人（中身はボットの判断）＋ボット1人で部屋を作り，最後まで遊ぶ
 import { chooseAction } from '../src/v10/bot';
 import { roomPath, type ServerMsg } from '../src/v10/protocol';
@@ -31,9 +32,10 @@ a.ws.send(JSON.stringify({ t: 'addBot' }));
 await sleep(300);
 b.ws.send(JSON.stringify({ t: 'start' })); // ホストでないので拒否される
 await sleep(300);
-a.ws.send(JSON.stringify({ t: 'start', rules: { regroup: true } }));
+const walls = process.argv[3] === 'walls';
+a.ws.send(JSON.stringify({ t: 'start', rules: { regroup: true, walls } }));
 await sleep(600);
-console.log('席', a.last?.room.seats.map(x => x.name), 'B の拒否', b.errors, '仕切り直し', a.last?.state?.rules.regroup);
+console.log('席', a.last?.room.seats.map(x => x.name), 'B の拒否', b.errors, '仕切り直し', a.last?.state?.rules.regroup, '壁', a.last?.state?.rules.walls);
 let moves = 0;
 for (let i = 0; i < 8000; i++) {
   const st: State | null = a.last?.state ?? null;
@@ -49,6 +51,7 @@ for (let i = 0; i < 8000; i++) {
 }
 const st = a.last!.state!;
 console.log('終了', st.phase, 'ラウンド', st.round, '勝者', st.winners.map(i => st.players[i].name), '人の操作', moves);
+console.log('壁のタイル', st.players.map(p => p.walls.length).join('/'), 'パスの回数', st.log.filter(l => l.includes('パスして')).length);
 console.log('宣言したラウンド', st.players.map(p => `${p.name}:${p.declaredRound ?? '—'}${p.perms.length ? `(${p.perms.join(',')})` : ''}`).join(' '), '残り', st.players.map(p => p.bag.length + p.discard.length).join('/'));
 const errs = [...a.errors, ...b.errors].filter(x => !x.includes('ホスト'));
 console.log('袋の順番と乱数は隠れている', a.hidden && b.hidden, 'エラー', errs);
