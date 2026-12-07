@@ -74,7 +74,8 @@ export const TILES: Record<Kind, TileDef> = {
   WANT:  t('WANT', '欲しい', 'gray', ['U'], null, { weight: 2 }),
   JUNK:  t('JUNK', 'ガラクタ', 'gray', ['R'], null, { weight: 2 }),
   DOUBT: t('DOUBT', '迷い', 'gray', [], null, { face: ['動か', 'ない'] }),
-  HES:   t('HES', 'ためらい', 'gray', ['U', 'R'], null, { weight: 3, face: ['必ず', '止まる'] }),
+  // 2026-12-07：ためらいは進まない（↑か→に進んで止まる → 動かずに，その場で止まる）．通り抜けたためらいが「進むタイル」になるのをやめ，登るには進むタイルが要るようにした
+  HES:   t('HES', 'ためらい', 'gray', [], null, { weight: 3, face: ['必ず', '止まる'] }),
   // ---- 灰：向きと数を整える（裏なし） ----
   DOWN:   t('DOWN', '片付けたい', 'gray', ['U'], 1),
   BREATH: t('BREATH', '深呼吸', 'gray', ['R'], 1),

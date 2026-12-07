@@ -34,7 +34,7 @@ describe('v0.10 準備と盤', () => {
     expect(game(5).favLeft.KEEP).toBe(2);
   });
   it('縦の段＝額・量，横の列＝枚数', () => {
-    expect(printedFx('want', { x: 0, y: 0 })).toEqual({ kind: 'buy', amount: 1, count: 1 });
+    expect(printedFx('want', { x: 0, y: 0 })).toEqual({ kind: 'buy', amount: 2, count: 1 });
     expect(printedFx('want', { x: 3, y: 2 })).toEqual({ kind: 'buy', amount: 3, count: 2 });
     expect(printedFx('purge', { x: 0, y: 1 })).toEqual({ kind: 'remove', amount: 1, count: 1 });
     expect(printedFx('purge', { x: 5, y: 5 })).toEqual({ kind: 'remove', amount: 4, count: 3 });
@@ -56,18 +56,16 @@ describe('v0.10 進む・止まる', () => {
   it('自分のタイルの上で止まっても，マスの効果は使える', () => {
     const s = game();
     draw(s, 'DOUBT');
-    expect(hereFx(me(s))).toEqual({ kind: 'buy', amount: 1, count: 1 });
+    expect(hereFx(me(s))).toEqual({ kind: 'buy', amount: 2, count: 1 });
     act(s, { type: 'stop' });
     act(s, { type: 'resolve', buy: ['DOWN'], remove: [] });
     expect(s.players[0].bag.some(c => c.kind === 'DOWN')).toBe(true); // 取得したタイルは袋へ
   });
-  it('ためらいは向きを選んで進み，そこで止まる．枚数は1になる', () => {
+  it('ためらいは動かずに，その場で止まる．枚数は1になる', () => {
     const s = game();
     draw(s, 'JUNK'); draw(s, 'JUNK'); draw(s, 'JUNK'); // 衝動3：枚数2
     expect(hereFx(me(s)).count).toBe(2);
     draw(s, 'HES');
-    expect(s.turn).toBe('face');
-    act(s, { type: 'face', side: 'front', dir: 'U' });
     expect(s.turn).toBe('resolve');
     expect(hereFx(me(s))).toEqual({ kind: 'buy', amount: 2, count: 1 });
     expect(() => act(s, { type: 'resolve', buy: ['DOWN', 'BREATH'], remove: [] })).toThrow();
@@ -125,7 +123,7 @@ describe('v0.10 宣言', () => {
     draw(s, 'DANSHARI');
     expect(s.turn).toBe('face');
     act(s, { type: 'face', side: 'back' });
-    expect(hereFx(me(s)).amount).toBe(3); // 額1 +2
+    expect(hereFx(me(s)).amount).toBe(4); // 額2 +2
   });
 });
 
@@ -135,7 +133,6 @@ describe('v0.10 ためらいを手放す（捨欲の面）', () => {
     const s = declared('KAKUGO');
     draw(s, 'WANT'); draw(s, 'WANT');
     const h = draw(s, 'HES');
-    act(s, { type: 'face', side: 'front', dir: 'U' });
     expect(hereFx(me(s))).toEqual({ kind: 'remove', amount: 2, count: 1 });
     expect(removable(me(s)).some(c => c.id === h.id)).toBe(false);
     expect(() => act(s, { type: 'resolve', buy: [], remove: [h.id] })).toThrow();
@@ -146,23 +143,23 @@ describe('v0.10 ためらいを手放す（捨欲の面）', () => {
     me(s).hand = [];
     draw(s, 'RESOLVE'); act(s, { type: 'face', side: 'back' });
     draw(s, 'WANT');
-    const h = draw(s, 'HES'); act(s, { type: 'face', side: 'front', dir: 'U' });
+    const h = draw(s, 'HES');
     expect(s.turn).toBe('move');
     expect(removable(me(s)).some(c => c.id === h.id)).toBe(true);
-    draw(s, 'HES'); act(s, { type: 'face', side: 'front', dir: 'R' });
+    draw(s, 'HES');
     expect(s.turn).toBe('resolve');
   });
   it('橙：★覚悟があれば，決心1枚で2枚まで通り抜ける．勢いは何枚でも', () => {
     const s = declared('KAKUGO');
     draw(s, 'RESOLVE'); act(s, { type: 'face', side: 'back' });
-    draw(s, 'HES'); act(s, { type: 'face', side: 'front', dir: 'U' });
-    draw(s, 'HES'); act(s, { type: 'face', side: 'front', dir: 'U' });
+    draw(s, 'HES');
+    draw(s, 'HES');
     expect(s.turn).toBe('move');
-    draw(s, 'HES'); act(s, { type: 'face', side: 'front', dir: 'U' });
+    draw(s, 'HES');
     expect(s.turn).toBe('resolve');
     pass(s); skipOthers(s);
     draw(s, 'MOMENTUM'); act(s, { type: 'face', side: 'back' });
-    for (let i = 0; i < 3; i++) { draw(s, 'HES'); act(s, { type: 'face', side: 'front', dir: 'R' }); }
+    for (let i = 0; i < 3; i++) { draw(s, 'HES'); }
     expect(s.turn).toBe('move');
   });
   it('青：手札から出したためらいでは止まらない', () => {
@@ -174,7 +171,7 @@ describe('v0.10 ためらいを手放す（捨欲の面）', () => {
     me(s).bag = me(s).bag.filter(c => c.id !== h.id);
     me(s).hand = [h];
     draw(s, 'WANT');
-    act(s, { type: 'play', id: h.id }); act(s, { type: 'face', side: 'front', dir: 'U' });
+    act(s, { type: 'play', id: h.id });
     expect(s.turn).toBe('move');
     expect(removable(me(s)).some(c => c.id === h.id)).toBe(true);
   });
@@ -199,7 +196,7 @@ describe('v0.10 ためらいを手放す（捨欲の面）', () => {
     const s = declared('BOTH');
     draw(s, 'BOLD'); act(s, { type: 'face', side: 'back' });
     draw(s, 'DANSHARI'); act(s, { type: 'face', side: 'back' });
-    const h = draw(s, 'HES'); act(s, { type: 'face', side: 'front', dir: 'U' });
+    const h = draw(s, 'HES');
     expect(hereFx(me(s))).toEqual({ kind: 'remove', amount: 3, count: 1 });
     act(s, { type: 'resolve', buy: [], remove: [h.id] });
     expect(s.players[0].removed).toBe(1);
@@ -217,7 +214,6 @@ describe('v0.10 ためらいを手放す（捨欲の面）', () => {
     const [h] = tiles('HES');
     me(s).bag = [h];
     act(s, { type: 'draw' });
-    act(s, { type: 'face', side: 'front', dir: 'R' });
     expect(hereFx(me(s))).toEqual({ kind: 'remove', amount: 3, count: 1 });
     act(s, { type: 'resolve', buy: [], remove: [h.id] });
     expect(s.players[0].finished).toBe(true);
@@ -287,7 +283,8 @@ describe('v0.10 壁（切り替え）', () => {
     draw(s, 'WANT');
     expect(me(s).pos).toEqual({ x: 0, y: 1 });
     expect(openDirs(me(s), 'WANT')).toEqual([]);
-    expect(openDirs(me(s), 'HES')).toEqual(['R']); // ↑は壁なので→だけ
+    expect(openDirs(me(s), 'FREE')).toEqual(['R']); // ↑は壁なので→だけ
+    expect(openDirs(me(s), 'HES')).toEqual([]); // ためらいは動かない
     draw(s, 'WANT'); // 壁に向かうので，置くだけで動かない
     expect(me(s).pos).toEqual({ x: 0, y: 1 });
     expect(me(s).placed.length).toBe(2);
