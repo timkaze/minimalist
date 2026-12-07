@@ -69,11 +69,12 @@ const t = (kind: Kind, name: string, color: Color, dirs: Dir[], cost: number | n
 const back = (type: BackType, short: string, lines: string[], text: string, o: Partial<Back> = {}): Back => ({ type, short, lines, text, ...o });
 
 export const TILES: Record<Kind, TileDef> = {
-  // ---- 初期の袋（1人8枚．裏なし） ----
+  // ---- 初期の袋（1人12枚．裏なし） ----
+  // 2026-12-07：ためらいの重さ 2 → 3（ボットで測ると，重さ2では★と仕切り直しだけで片付き，ほぼ何も買わない宣言が勝った）
   WANT:  t('WANT', '欲しい', 'gray', ['U'], null, { weight: 2 }),
   JUNK:  t('JUNK', 'ガラクタ', 'gray', ['R'], null, { weight: 2 }),
   DOUBT: t('DOUBT', '迷い', 'gray', [], null, { face: ['動か', 'ない'] }),
-  HES:   t('HES', 'ためらい', 'gray', ['U', 'R'], null, { weight: 2, face: ['必ず', '止まる'] }),
+  HES:   t('HES', 'ためらい', 'gray', ['U', 'R'], null, { weight: 3, face: ['必ず', '止まる'] }),
   // ---- 灰：向きと数を整える（裏なし） ----
   DOWN:   t('DOWN', '片付けたい', 'gray', ['U'], 1),
   BREATH: t('BREATH', '深呼吸', 'gray', ['R'], 1),
@@ -82,14 +83,16 @@ export const TILES: Record<Kind, TileDef> = {
   RESOLVE:  t('RESOLVE', '決心', 'orange', ['R'], 2, { back: back('pass1', 'ためらい1枚無効', ['ためらい', '1枚無効'], '脇にあるあいだ，ためらい1枚では止まらない（1回でおしまい）') }),
   MOMENTUM: t('MOMENTUM', '勢い', 'orange', ['U'], 4, { back: back('passAll', 'ためらい全部無効', ['ためらい', '全部無効'], 'この手番は，ためらいで止まらない（何枚でも）') }),
   // ---- 青：段取り派（手札に持って，止まらずに出す） ----
-  CALM:   t('CALM', '冷静', 'blue', ['R'], 2, { back: back('draw', '手札+1', ['手札', '+1'], '袋から1枚引いて手札に持つ．手札は手番中いつでも置ける．手札から出したためらいでは止まらない', { n: 1 }) }),
-  DETOUR: t('DETOUR', '寄り道', 'blue', ['U'], 4, { back: back('draw', '手札+2', ['手札', '+2'], '袋から2枚引いて手札に持つ．手札は手番中いつでも置ける．手札から出したためらいでは止まらない', { n: 2 }) }),
+  // 2026-12-07：冷静 手札+1 → +2，寄り道 コスト4・手札+2 → コスト3・手札+3（ボットがまったく買わなかった）
+  CALM:   t('CALM', '冷静', 'blue', ['R'], 2, { back: back('draw', '手札+2', ['手札', '+2'], '袋から2枚引いて手札に持つ．手札は手番中いつでも置ける．手札から出したためらいでは止まらない', { n: 2 }) }),
+  DETOUR: t('DETOUR', '寄り道', 'blue', ['U'], 3, { back: back('draw', '手札+3', ['手札', '+3'], '袋から3枚引いて手札に持つ．手札は手番中いつでも置ける．手札から出したためらいでは止まらない', { n: 3 }) }),
   // ---- 緑：手放し派（あとで捨て山から捨てる） ----
   TRASHDAY: t('TRASHDAY', 'ゴミの日', 'green', ['U'], 2, { back: back('trashday', '捨て山も排除', ['捨て山', 'も排除'], 'この手番の排除で，捨て山のタイルも選べる（重さ・枚数はふつうどおり）', { purgeOnly: true }) }),
   LETGO:    t('LETGO', '手放す', 'green', ['R'], 3, { back: back('letgo', '捨て山から1枚排除', ['捨て山', '1枚排除'], '捨て山から1枚を排除する（重さ・枚数は数えない）', { purgeOnly: true }) }),
   // ---- 赤：一気派（その場で捨てる．数字を足す） ----
   DANSHARI: t('DANSHARI', '断捨離', 'red', ['U'], 2, { back: back('plus', '数字+2', ['額・量', '+2'], '止まったマスの数字 +2（物欲の面では額，捨欲の面では量．枚数には足さない）', { n: 2 }) }),
-  BOLD:     t('BOLD', '思い切り', 'red', ['R'], 2, { back: back('bold', '止めたためらいも捨てる', ['止めても', '捨てる'], 'この手番，ためらいで止まっても，そのためらいを捨てられる', { purgeOnly: true }) }),
+  // 2026-12-07：思い切り コスト2 → 1（決心と同じ値段だと，ボットがまったく買わなかった）
+  BOLD:     t('BOLD', '思い切り', 'red', ['R'], 1, { back: back('bold', '止めたためらいも捨てる', ['止めても', '捨てる'], 'この手番，ためらいで止まっても，そのためらいを捨てられる', { purgeOnly: true }) }),
   // ---- ★お気に入り：派の完成形．宣言のときに1つ選ぶ．効果は捨欲の面でだけ使う ----
   KAKUGO: t('KAKUGO', '覚悟', 'orange', [], null, { perm: true, weight: 0, face: ['決心1枚', 'で2回'], note: '脇の決心1枚で，ためらい2枚まで止まらない' }),
   KEEP:   t('KEEP', 'とっておき', 'blue', [], null, { perm: true, weight: 0, face: ['毎手番', '手札+1'], note: '手番の初めに，袋から1枚引いて手札に持つ（手札は手番中いつでも置ける．置かなければ手番の終わりに捨て山へ）' }),
@@ -98,8 +101,8 @@ export const TILES: Record<Kind, TileDef> = {
 };
 
 export const isPerm = (k: Kind) => !!TILES[k].perm;
-/** 初期の袋（1人8枚） */
-export const STARTING_BAG: [Kind, number][] = [['WANT', 2], ['JUNK', 1], ['DOUBT', 1], ['HES', 4]];
+/** 初期の袋（1人12枚）．2026-12-07：8枚（欲しい2・ガラクタ1・迷い1・ためらい4）から増やした（ボット同士の4人戦が7ラウンドで終わったため） */
+export const STARTING_BAG: [Kind, number][] = [['WANT', 3], ['JUNK', 3], ['DOUBT', 2], ['HES', 4]];
 /** 市場のタイル（11種．在庫は人数ぶん）．並びは色の順 */
 export const MARKET_TILES: Kind[] = ['DOWN', 'BREATH', 'FREE', 'RESOLVE', 'MOMENTUM', 'CALM', 'DETOUR', 'TRASHDAY', 'LETGO', 'DANSHARI', 'BOLD'];
 /** ★お気に入り（4種．4人までは各1枚，5〜6人は各2枚） */

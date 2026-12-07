@@ -25,9 +25,9 @@ function skipOthers(s: State): void {
 }
 
 describe('v0.10 準備と盤', () => {
-  it('初期の袋は8枚（ためらい4）．市場は11種，★は4種', () => {
+  it('初期の袋は12枚（ためらい4）．市場は11種，★は4種', () => {
     const s = game(3);
-    for (const p of s.players) expect(p.bag.map(c => c.kind).sort()).toEqual(['DOUBT', 'HES', 'HES', 'HES', 'HES', 'JUNK', 'WANT', 'WANT']);
+    for (const p of s.players) expect(p.bag.map(c => c.kind).sort()).toEqual(['DOUBT', 'DOUBT', 'HES', 'HES', 'HES', 'HES', 'JUNK', 'JUNK', 'JUNK', 'WANT', 'WANT', 'WANT']);
     expect(Object.keys(s.market).length).toBe(11);
     expect(s.market.DOWN).toBe(3);
     expect(s.favLeft).toEqual({ KAKUGO: 1, KEEP: 1, BAG: 1, BOTH: 1 });
@@ -35,9 +35,9 @@ describe('v0.10 準備と盤', () => {
   });
   it('縦の段＝額・量，横の列＝枚数', () => {
     expect(printedFx('want', { x: 0, y: 0 })).toEqual({ kind: 'buy', amount: 1, count: 1 });
-    expect(printedFx('want', { x: 3, y: 2 })).toEqual({ kind: 'buy', amount: 3, count: 3 });
+    expect(printedFx('want', { x: 3, y: 2 })).toEqual({ kind: 'buy', amount: 3, count: 2 });
     expect(printedFx('purge', { x: 0, y: 1 })).toEqual({ kind: 'remove', amount: 1, count: 1 });
-    expect(printedFx('purge', { x: 5, y: 5 })).toEqual({ kind: 'remove', amount: 5, count: 4 });
+    expect(printedFx('purge', { x: 5, y: 5 })).toEqual({ kind: 'remove', amount: 4, count: 3 });
   });
 });
 
@@ -51,7 +51,7 @@ describe('v0.10 進む・止まる', () => {
     draw(s, 'DOUBT');
     expect(me(s).pos).toEqual({ x: 1, y: 1 });
     expect(me(s).placed.length).toBe(3);
-    expect(hereFx(me(s))).toEqual({ kind: 'buy', amount: 2, count: 2 });
+    expect(hereFx(me(s))).toEqual({ kind: 'buy', amount: 2, count: 1 });
   });
   it('自分のタイルの上で止まっても，マスの効果は使える', () => {
     const s = game();
@@ -63,8 +63,8 @@ describe('v0.10 進む・止まる', () => {
   });
   it('ためらいは向きを選んで進み，そこで止まる．枚数は1になる', () => {
     const s = game();
-    draw(s, 'JUNK'); draw(s, 'JUNK'); draw(s, 'JUNK'); // 衝動3：枚数3
-    expect(hereFx(me(s)).count).toBe(3);
+    draw(s, 'JUNK'); draw(s, 'JUNK'); draw(s, 'JUNK'); // 衝動3：枚数2
+    expect(hereFx(me(s)).count).toBe(2);
     draw(s, 'HES');
     expect(s.turn).toBe('face');
     act(s, { type: 'face', side: 'front', dir: 'U' });
@@ -85,7 +85,7 @@ describe('v0.10 進む・止まる', () => {
   it('少なくとも1枚は袋から引く．取得は額と枚数まで', () => {
     const s = game();
     expect(() => act(s, { type: 'stop' })).toThrow();
-    draw(s, 'WANT'); draw(s, 'WANT'); draw(s, 'JUNK'); // 物欲2・衝動1：額3・2枚
+    draw(s, 'WANT'); draw(s, 'WANT'); draw(s, 'JUNK'); draw(s, 'JUNK'); // 物欲2・衝動2：額3・2枚
     act(s, { type: 'stop' });
     expect(() => act(s, { type: 'resolve', buy: ['RESOLVE', 'CALM'], remove: [] })).toThrow(); // 額4
     expect(() => act(s, { type: 'resolve', buy: ['DOWN', 'DOWN', 'BREATH'], remove: [] })).toThrow(); // 3枚（在庫も2）
@@ -136,7 +136,7 @@ describe('v0.10 ためらいを手放す（捨欲の面）', () => {
     draw(s, 'WANT'); draw(s, 'WANT');
     const h = draw(s, 'HES');
     act(s, { type: 'face', side: 'front', dir: 'U' });
-    expect(hereFx(me(s))).toEqual({ kind: 'remove', amount: 3, count: 1 });
+    expect(hereFx(me(s))).toEqual({ kind: 'remove', amount: 2, count: 1 });
     expect(removable(me(s)).some(c => c.id === h.id)).toBe(false);
     expect(() => act(s, { type: 'resolve', buy: [], remove: [h.id] })).toThrow();
     act(s, { type: 'resolve', buy: [], remove: [me(s).placed[0].id] });
@@ -170,7 +170,8 @@ describe('v0.10 ためらいを手放す（捨欲の面）', () => {
     const [h] = tiles('HES');
     me(s).bag.push(h);
     draw(s, 'CALM'); act(s, { type: 'face', side: 'back' });
-    expect(me(s).hand.length).toBe(1);
+    expect(me(s).hand.length).toBe(2); // 冷静：手札 +2
+    me(s).bag = me(s).bag.filter(c => c.id !== h.id);
     me(s).hand = [h];
     draw(s, 'WANT');
     act(s, { type: 'play', id: h.id }); act(s, { type: 'face', side: 'front', dir: 'U' });
@@ -258,7 +259,7 @@ describe('v0.10 仕切り直しと終わり方', () => {
     draw(s, 'WANT'); pass(s);
     draw(s, 'WANT'); act(s, { type: 'stop' }); act(s, { type: 'resolve', buy: ['DOWN'], remove: [] });
     expect(s.phase).toBe('over');
-    expect(s.winners).toEqual([0]); // P2 は1枚取得して9枚
+    expect(s.winners).toEqual([0]); // P2 は1枚取得して13枚
   });
 });
 
@@ -270,7 +271,7 @@ describe('v0.10 ボット', () => {
       while (s.phase === 'play' && guard++ < 20000) applyAction(s, s.current, chooseAction(s));
       expect(s.phase).toBe('over');
       expect(s.winners.length).toBeGreaterThan(0);
-      for (const p of s.players) expect(ownedTiles(p).length + p.removed).toBe(8 + p.bought);
+      for (const p of s.players) expect(ownedTiles(p).length + p.removed).toBe(12 + p.bought);
     }
   });
 });

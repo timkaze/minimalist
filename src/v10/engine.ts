@@ -11,8 +11,9 @@ import { nextRandom } from '../engine/rng';
 export const SIZE = 6;
 /** 段ごとの額（物欲の面）・量（捨欲の面），列ごとの枚数（両面） */
 export const BUY_ROW = [1, 2, 3, 4, 5, 6];
-export const REMOVE_ROW = [1, 1, 2, 3, 4, 5];
-export const COUNT_COL = [1, 2, 2, 3, 3, 4];
+// 2026-12-07：量 1・1・2・3・4・5 → 1・1・2・2・3・4，枚数 1・2・2・3・3・4 → 1・1・2・2・3・3（ボット同士だと1手番に何枚も片付いて，試合が短すぎた）
+export const REMOVE_ROW = [1, 1, 2, 2, 3, 4];
+export const COUNT_COL = [1, 1, 2, 2, 3, 3];
 /** 全部出し：止めたときに袋も捨て山も空なら，量に足す数 */
 export const ALL_OUT_BONUS = 2;
 /** このラウンドの終わりまでにだれも終えなければ，残りの枚数が少ない人の勝ち */

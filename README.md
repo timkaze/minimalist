@@ -1,5 +1,12 @@
 # ミニマリスト オンライン
 
+> **overlay-v10 ブランチ**：トップページは「オーバーレイ版 v0.10案（宣言版）」の試作．個人盤は両面（物欲の面＝取得だけ／捨欲の面＝排除だけ）で，手番の初めの「ミニマリスト宣言」で裏返して★を1つ選ぶ．進むのは↑と→だけ，縦の段＝額・量，横の列＝枚数．止めたためらいはその手番に捨てられない．何も得られなかった手番のあとは「仕切り直し」（次の手番の初めに手札+1）．
+> コードは `src/v10/`（tiles.ts・engine.ts・search.ts・value.ts・bot.ts・ui.ts），部屋は Durable Object `V10Room`（`worker/v10Room.ts`，`/api/v10/:code/ws`），テスト `test/v10.test.ts`．v0.9 のコード（`src/v09/`）はそのまま残してある．
+> - 統計：`npx tsx training/v10-metrics.ts 名前 600`（長さ・宣言の時期・★と色・何も得られなかった手番・崩れた打ち方の検査．結果は `training/v10-runs/名前/metrics.md`．`RULES='{"regroup":false}'` で仕切り直しなし）
+> - ボットの数値の調整：`npx tsx training/v10-evolve.ts 名前 15 30 40`／手早い確かめ：`npx tsx training/v10-quick.ts 20 4`（並列は `JOBS`．既定6）
+> - 部屋の通し確認：`npx tsx scripts/v10-online-smoke.ts [URL]`
+> 設計図は Obsidian の `ミニマリスト_オーバーレイ版_設計図_v0.10案_宣言版.md`．公開先は https://minimalist-online-v10.garireonetk.workers.dev （`overlay-v10` に push で自動デプロイ）．
+>
 > **overlay-v09 ブランチ**：トップページは「オーバーレイ版 v0.9」の試作（買うタイルは両面．表＝盤に置いて矢印へ1マス，裏＝脇に置いて効果を使う．決心チップ・目標・福袋・運試しは無い．取得したタイルは袋に入る）．
 > コードは `src/v09/`（tiles.ts・engine.ts・bot.ts・ui.ts），部屋は Durable Object `V09Room`（`worker/v09Room.ts`，`/api/v09/:code/ws`），テスト `test/v09.test.ts`．v0.8 のコード（`src/overlay/`）はそのまま残してある．
 > 手元で遊ぶ：`npm run dev`（ボットと）／`npm run dev:worker`（部屋も）．
