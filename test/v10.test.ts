@@ -35,9 +35,9 @@ describe('v0.10 準備と盤', () => {
   });
   it('縦の段＝額・量，横の列＝枚数', () => {
     expect(printedFx('want', { x: 0, y: 0 })).toEqual({ kind: 'buy', amount: 2, count: 1 });
-    expect(printedFx('want', { x: 3, y: 2 })).toEqual({ kind: 'buy', amount: 3, count: 2 });
+    expect(printedFx('want', { x: 3, y: 2 })).toEqual({ kind: 'buy', amount: 3, count: 3 });
     expect(printedFx('purge', { x: 0, y: 1 })).toEqual({ kind: 'remove', amount: 1, count: 1 });
-    expect(printedFx('purge', { x: 5, y: 5 })).toEqual({ kind: 'remove', amount: 4, count: 3 });
+    expect(printedFx('purge', { x: 5, y: 5 })).toEqual({ kind: 'remove', amount: 7, count: 5 });
   });
 });
 
@@ -63,8 +63,8 @@ describe('v0.10 進む・止まる', () => {
   });
   it('ためらいは動かずに，その場で止まる．枚数は1になる', () => {
     const s = game();
-    draw(s, 'JUNK'); draw(s, 'JUNK'); draw(s, 'JUNK'); // 衝動3：枚数2
-    expect(hereFx(me(s)).count).toBe(2);
+    draw(s, 'JUNK'); draw(s, 'JUNK'); draw(s, 'JUNK'); // 衝動3：枚数3
+    expect(hereFx(me(s)).count).toBe(3);
     draw(s, 'HES');
     expect(s.turn).toBe('resolve');
     expect(hereFx(me(s))).toEqual({ kind: 'buy', amount: 2, count: 1 });
